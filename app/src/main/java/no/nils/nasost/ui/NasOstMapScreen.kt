@@ -227,6 +227,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var myLocationOverlayRef by remember { mutableStateOf<MyLocationNewOverlay?>(null) }
     var wmsOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var stedsnavnOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
+    var contoursOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var terrainPolygonsRef by remember { mutableStateOf<List<Polygon>>(emptyList()) }
     var selectedPolygonRef by remember { mutableStateOf<Polygon?>(null) }
     var postOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
@@ -292,6 +293,25 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             val insertIndex = if (wmsOverlayRef != null) 1 else 0
             map.overlays.add(insertIndex.coerceAtMost(map.overlays.size), overlay)
             stedsnavnOverlayRef = overlay
+        }
+        map.invalidate()
+    }
+
+    // Show contour lines (høydekoter) overlay on Flyfoto
+    LaunchedEffect(state.baseLayer, state.showContoursOnFlyfoto, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        contoursOverlayRef?.let { map.overlays.remove(it) }
+        contoursOverlayRef = null
+
+        if (state.baseLayer == KartverketBaseLayer.FLYFOTO && state.showContoursOnFlyfoto) {
+            val contourSource = KartverketTileSources.createHoydekurverWmsTileSource()
+            val tileProvider = MapTileProviderBasic(context, contourSource)
+            val overlay = TilesOverlay(tileProvider, context).apply {
+                loadingBackgroundColor = AndroidColor.TRANSPARENT
+                loadingLineColor = AndroidColor.TRANSPARENT
+            }
+            map.overlays.add(0, overlay)
+            contoursOverlayRef = overlay
         }
         map.invalidate()
     }
@@ -796,6 +816,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleIds = viewModel::setShowPropertyIds,
                 onTogglePoints = viewModel::setShowBoundaryPoints,
                 onTogglePlaceNamesOnFlyfoto = viewModel::setShowPlaceNamesOnFlyfoto,
+                onToggleContoursOnFlyfoto = viewModel::setShowContoursOnFlyfoto,
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
@@ -1166,6 +1187,7 @@ private fun LayersSheetContent(
     onToggleIds: (Boolean) -> Unit,
     onTogglePoints: (Boolean) -> Unit,
     onTogglePlaceNamesOnFlyfoto: (Boolean) -> Unit,
+    onToggleContoursOnFlyfoto: (Boolean) -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -1211,6 +1233,7 @@ private fun LayersSheetContent(
         LayerToggleRow("Gnr/Bnr-nummer på kartet", state.showPropertyIds, onToggleIds)
         LayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
         LayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
+        LayerToggleRow("Høydekoter på flyfoto", state.showContoursOnFlyfoto, onToggleContoursOnFlyfoto)
 
         Spacer(modifier = Modifier.height(12.dp))
     }

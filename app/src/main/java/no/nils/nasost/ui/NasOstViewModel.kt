@@ -38,6 +38,8 @@ data class NasOstUiState(
     val showBoundaryPoints: Boolean = false,
     val showPlaceNamesOnFlyfoto: Boolean = true,
     val showContoursOnFlyfoto: Boolean = true,
+    val showScentCone: Boolean = true,
+    val showDistanceRings: Boolean = false,
     val showHuntingTerrain: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
     val batterySaverOnPost: Boolean = false,
@@ -142,6 +144,14 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowContoursOnFlyfoto(show: Boolean) {
         _uiState.update { it.copy(showContoursOnFlyfoto = show) }
+    }
+
+    fun setShowScentCone(show: Boolean) {
+        _uiState.update { it.copy(showScentCone = show) }
+    }
+
+    fun setShowDistanceRings(show: Boolean) {
+        _uiState.update { it.copy(showDistanceRings = show) }
     }
 
     fun setShowHuntingTerrain(show: Boolean) {

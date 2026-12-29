@@ -104,6 +104,7 @@ import no.nils.nasost.data.TerrainStatus
 import no.nils.nasost.data.WindInfo
 import no.nils.nasost.map.KartverketBaseLayer
 import no.nils.nasost.map.KartverketTileSources
+import no.nils.nasost.map.MarkerIconFactory
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.MapTileProviderBasic
@@ -115,6 +116,7 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.Polygon
 import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.ScaleBarOverlay
 import org.osmdroid.views.overlay.TilesOverlay
 import org.osmdroid.views.overlay.compass.CompassOverlay
 import org.osmdroid.views.overlay.compass.InternalCompassOrientationProvider
@@ -233,6 +235,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var postOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
     var teamMarkersRef by remember { mutableStateOf<List<Marker>>(emptyList()) }
     var measureOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
+    var scentAndRingsRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
 
     var showLayersSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -419,11 +422,12 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
 
             val marker = Marker(map).apply {
                 position = center
+                icon = MarkerIconFactory.createPostIcon(context, post.category)
                 title = "${post.category.label}: ${post.name}"
                 snippet = listOf(post.propertyLabel, post.note)
                     .filter { it.isNotBlank() }
                     .joinToString(" • ")
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
             newOverlays.add(marker)
         }
@@ -442,9 +446,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             val minsAgo = ((now - member.updatedAtMillis) / 60_000L).coerceAtLeast(0)
             Marker(map).apply {
                 position = GeoPoint(member.lat, member.lon)
+                icon = MarkerIconFactory.createTeamMemberIcon(context, member.name)
                 title = "Jeger: ${member.name}"
                 snippet = if (minsAgo == 0L) "Oppdatert nå" else "$minsAgo min siden"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             }
         }
         markers.forEach { map.overlays.add(it) }
@@ -478,6 +483,60 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
         overlays.forEach { map.overlays.add(it) }
         measureOverlaysRef = overlays
+        map.invalidate()
+    }
+
+    // Render scent cone (vind/lukt) & distance rings (75m, 150m, 300m, 400m) around GPS position
+    LaunchedEffect(
+        state.currentGpsLat,
+        state.currentGpsLon,
+        state.windInfo,
+        state.showScentCone,
+        state.showDistanceRings,
+        mapViewRef,
+    ) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        scentAndRingsRef.forEach { map.overlays.remove(it) }
+        val newOverlays = mutableListOf<Overlay>()
+
+        val lat = state.currentGpsLat
+        val lon = state.currentGpsLon
+        if (lat != null && lon != null) {
+            val center = GeoPoint(lat, lon)
+
+            if (state.showDistanceRings) {
+                for (radiusM in listOf(75.0, 150.0, 300.0, 400.0)) {
+                    val ring = Polygon(map).apply {
+                        points = Polygon.pointsAsCircle(center, radiusM)
+                        fillPaint.color = AndroidColor.TRANSPARENT
+                        outlinePaint.color = AndroidColor.argb(190, 255, 255, 255)
+                        outlinePaint.strokeWidth = 3f
+                    }
+                    newOverlays.add(ring)
+                }
+            }
+
+            val wind = state.windInfo
+            if (state.showScentCone && wind != null) {
+                val conePts = createSectorPoints(
+                    center = center,
+                    centerBearingDeg = wind.blowingToDeg,
+                    widthDeg = 38f,
+                    radiusMeters = 350.0,
+                )
+                val cone = Polygon(map).apply {
+                    points = conePts
+                    fillPaint.color = AndroidColor.argb(75, 163, 230, 53)
+                    outlinePaint.color = AndroidColor.argb(200, 101, 163, 13)
+                    outlinePaint.strokeWidth = 3f
+                    title = "Vitringskjegle (${wind.cardinalFrom}, ${String.format(Locale.US, "%.1f", wind.speedMs)} m/s)"
+                }
+                newOverlays.add(cone)
+            }
+        }
+
+        newOverlays.forEach { map.overlays.add(it) }
+        scentAndRingsRef = newOverlays
         map.invalidate()
     }
 
@@ -533,6 +592,15 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         this,
                     ).apply { enableCompass() }
                     overlays.add(compassOverlay)
+
+                    val scaleBarOverlay = ScaleBarOverlay(this).apply {
+                        setCentred(false)
+                        setScaleBarOffset(
+                            (16 * ctx.resources.displayMetrics.density).toInt(),
+                            (130 * ctx.resources.displayMetrics.density).toInt(),
+                        )
+                    }
+                    overlays.add(scaleBarOverlay)
 
                     val locationOverlay = MyLocationNewOverlay(GpsMyLocationProvider(ctx), this).apply {
                         enableMyLocation()
@@ -639,11 +707,12 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             TerrainStatusBanner(status = state.terrainStatus)
         }
 
-        // Right-side control buttons
+        // Right-side compact dark circular buttons (Measure, Offline, My GPS)
         val bottomOffset = when {
-            state.isMeasuring || state.selectedProperty != null -> 190.dp
-            else -> 20.dp
+            state.isMeasuring || state.selectedProperty != null -> 236.dp
+            else -> 84.dp
         }
+        val darkFabColor = Color(0xCC111827)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -653,68 +722,21 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             horizontalAlignment = Alignment.End,
         ) {
             SmallFloatingActionButton(
-                onClick = { showSettingsSheet = true },
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
-                Icon(Icons.Default.Settings, contentDescription = "Innstillinger")
-            }
-
-            SmallFloatingActionButton(
-                onClick = { showLayersSheet = true },
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
-                Icon(Icons.Default.Layers, contentDescription = "Kartlag")
-            }
-
-            SmallFloatingActionButton(
-                onClick = { showTeamSheet = true },
-                containerColor = if (state.teamSyncEnabled) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
-            ) {
-                Icon(Icons.Default.Group, contentDescription = "Jaktlag posisjonsdeling")
-            }
-
-            SmallFloatingActionButton(
                 onClick = { viewModel.toggleMeasureMode() },
-                containerColor = if (state.isMeasuring) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
+                shape = CircleShape,
+                containerColor = if (state.isMeasuring) MaterialTheme.colorScheme.secondary else darkFabColor,
+                contentColor = Color.White,
             ) {
                 Icon(Icons.Default.Straighten, contentDescription = "Mål avstand og retning")
             }
 
             SmallFloatingActionButton(
                 onClick = { showOfflineDialog = true },
-                containerColor = MaterialTheme.colorScheme.surface,
+                shape = CircleShape,
+                containerColor = darkFabColor,
+                contentColor = Color.White,
             ) {
                 Icon(Icons.Default.CloudDownload, contentDescription = "Last ned offline-kart")
-            }
-
-            SmallFloatingActionButton(
-                onClick = { showPostsSheet = true },
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
-                Icon(Icons.Default.LocationOn, contentDescription = "Jaktposter")
-            }
-
-            SmallFloatingActionButton(
-                onClick = {
-                    val center = mapViewRef?.mapCenter
-                    if (center != null) {
-                        val propLabel = state.selectedProperty?.shortLabel
-                            ?: state.currentProperty?.shortLabel
-                            ?: ""
-                        pendingPostLocation = GeoPoint(center.latitude, center.longitude) to propLabel
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            ) {
-                Icon(Icons.Default.AddLocationAlt, contentDescription = "Ny post / skuddplass")
             }
 
             FloatingActionButton(
@@ -736,15 +758,72 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         }
                     }
                 },
-                containerColor = if (state.followGps) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surface
-                },
+                shape = CircleShape,
+                containerColor = if (state.followGps) MaterialTheme.colorScheme.primary else darkFabColor,
+                contentColor = Color.White,
             ) {
                 Icon(
                     imageVector = Icons.Default.MyLocation,
                     contentDescription = "Sentrer på min posisjon",
+                )
+            }
+        }
+
+        // Compact dark bottom navigation bar for one-thumb field use
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xE6111827),
+            shadowElevation = 8.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BottomBarIcon(
+                    icon = Icons.Default.LocationOn,
+                    label = "Poster",
+                    onClick = { showPostsSheet = true },
+                )
+                BottomBarIcon(
+                    icon = Icons.Default.Group,
+                    label = "Jaktlag",
+                    highlighted = state.teamSyncEnabled,
+                    onClick = { showTeamSheet = true },
+                )
+                FloatingActionButton(
+                    onClick = {
+                        val center = mapViewRef?.mapCenter
+                        if (center != null) {
+                            val propLabel = state.selectedProperty?.shortLabel
+                                ?: state.currentProperty?.shortLabel
+                                ?: ""
+                            pendingPostLocation = GeoPoint(center.latitude, center.longitude) to propLabel
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.size(46.dp),
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.AddLocationAlt, contentDescription = "Ny post / skuddplass")
+                }
+                BottomBarIcon(
+                    icon = Icons.Default.Layers,
+                    label = "Kartlag",
+                    onClick = { showLayersSheet = true },
+                )
+                BottomBarIcon(
+                    icon = Icons.Default.Settings,
+                    label = "Innst.",
+                    onClick = { showSettingsSheet = true },
                 )
             }
         }
@@ -759,7 +838,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(12.dp),
+                    .padding(start = 12.dp, end = 12.dp, bottom = 78.dp),
                 onAddGpsStart = { lat, lon -> viewModel.addMeasurePoint(lat, lon) },
                 onClear = { viewModel.clearMeasurePoints() },
                 onClose = { viewModel.toggleMeasureMode() },
@@ -771,7 +850,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(12.dp),
+                        .padding(start = 12.dp, end = 12.dp, bottom = 78.dp),
                     onClose = { viewModel.clearSelectedProperty() },
                     onSavePost = {
                         pendingPostLocation = GeoPoint(prop.latitude, prop.longitude) to prop.shortLabel
@@ -817,6 +896,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onTogglePoints = viewModel::setShowBoundaryPoints,
                 onTogglePlaceNamesOnFlyfoto = viewModel::setShowPlaceNamesOnFlyfoto,
                 onToggleContoursOnFlyfoto = viewModel::setShowContoursOnFlyfoto,
+                onToggleScentCone = viewModel::setShowScentCone,
+                onToggleDistanceRings = viewModel::setShowDistanceRings,
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
@@ -934,6 +1015,34 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         OfflineDownloadDialog(
             mapView = mapViewRef,
             onDismiss = { showOfflineDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun BottomBarIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (highlighted) Color(0xFF4ADE80) else Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            color = if (highlighted) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.labelSmall,
         )
     }
 }
@@ -1188,6 +1297,8 @@ private fun LayersSheetContent(
     onTogglePoints: (Boolean) -> Unit,
     onTogglePlaceNamesOnFlyfoto: (Boolean) -> Unit,
     onToggleContoursOnFlyfoto: (Boolean) -> Unit,
+    onToggleScentCone: (Boolean) -> Unit,
+    onToggleDistanceRings: (Boolean) -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -1234,6 +1345,8 @@ private fun LayersSheetContent(
         LayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
         LayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
         LayerToggleRow("Høydekoter på flyfoto", state.showContoursOnFlyfoto, onToggleContoursOnFlyfoto)
+        LayerToggleRow("Vitringskjegle (vind/lukt)", state.showScentCone, onToggleScentCone)
+        LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
 
         Spacer(modifier = Modifier.height(12.dp))
     }

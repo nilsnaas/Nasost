@@ -75,10 +75,21 @@ data class HuntingPost(
     val safetyRadiusMeters: Int = 150,
 )
 
+data class HourlyForecast(
+    val timeIso: String,
+    val temperatureC: Double,
+    val windSpeedMs: Double,
+    val windFromDeg: Double,
+    val precipitationMm: Double,
+    val symbolCode: String,
+)
+
 data class WindInfo(
     val speedMs: Double,
     val fromDirectionDeg: Double,
     val temperatureC: Double,
+    val symbolCode: String = "",
+    val hourly: List<HourlyForecast> = emptyList(),
 ) {
     val cardinalFrom: String
         get() {

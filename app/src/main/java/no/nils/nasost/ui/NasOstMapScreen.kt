@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
@@ -242,6 +243,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var showSearchSheet by remember { mutableStateOf(false) }
     var showPostsSheet by remember { mutableStateOf(false) }
     var showTeamSheet by remember { mutableStateOf(false) }
+    var showWeatherSheet by remember { mutableStateOf(false) }
     var pendingPostLocation by remember { mutableStateOf<Pair<GeoPoint, String>?>(null) }
     var showOfflineDialog by remember { mutableStateOf(false) }
 
@@ -683,8 +685,16 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         )
                     }
 
-                    state.windInfo?.let { wind ->
-                        WindPill(wind = wind)
+                    val wind = state.windInfo
+                    if (wind != null) {
+                        WindPill(wind = wind, onClick = { showWeatherSheet = true })
+                    } else {
+                        IconButton(onClick = { showWeatherSheet = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Cloud,
+                                contentDescription = "Værmelding fra Yr",
+                            )
+                        }
                     }
 
                     IconButton(onClick = { showSearchSheet = true }) {
@@ -989,6 +999,19 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
     }
 
+    if (showWeatherSheet) {
+        ModalBottomSheet(onDismissRequest = { showWeatherSheet = false }) {
+            WeatherSheetContent(
+                wind = state.windInfo,
+                onRefresh = {
+                    val lat = state.currentGpsLat ?: state.terrainCenter.lat
+                    val lon = state.currentGpsLon ?: state.terrainCenter.lon
+                    viewModel.refreshWind(lat, lon)
+                },
+            )
+        }
+    }
+
     pendingPostLocation?.let { (point, propLabel) ->
         NewPostDialog(
             point = point,
@@ -1048,11 +1071,14 @@ private fun BottomBarIcon(
 }
 
 @Composable
-private fun WindPill(wind: WindInfo) {
+private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.padding(end = 4.dp),
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1061,7 +1087,7 @@ private fun WindPill(wind: WindInfo) {
         ) {
             Icon(
                 imageVector = Icons.Default.Navigation,
-                contentDescription = "Vindretning",
+                contentDescription = "Værmelding fra Yr",
                 modifier = Modifier
                     .size(14.dp)
                     .rotate(wind.blowingToDeg),
@@ -1073,6 +1099,141 @@ private fun WindPill(wind: WindInfo) {
                 fontWeight = FontWeight.SemiBold,
             )
         }
+    }
+}
+
+@Composable
+private fun WeatherSheetContent(
+    wind: WindInfo?,
+    onRefresh: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Værmelding (Yr / MET)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (wind != null) {
+                    Text(
+                        text = "${weatherLabelFromSymbol(wind.symbolCode)} • ${String.format(Locale.US, "%.1f", wind.temperatureC)}°C • Vind ${String.format(Locale.US, "%.1f", wind.speedMs)} m/s fra ${wind.cardinalFrom}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            TextButton(onClick = onRefresh) {
+                Text("Oppdater")
+            }
+        }
+
+        if (wind == null || wind.hourly.isEmpty()) {
+            Text(
+                text = "Ingen værdata hentet ennå. Sjekk mobildekning og trykk «Oppdater».",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(320.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(wind.hourly) { item ->
+                    val timeLabel = formatIsoHour(item.timeIso)
+                    val blowDeg = ((item.windFromDeg + 180.0) % 360.0).toFloat()
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = timeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(56.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = weatherLabelFromSymbol(item.symbolCode),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                if (item.precipitationMm > 0.0) {
+                                    Text(
+                                        text = String.format(Locale.US, "Nedbør: %.1f mm", item.precipitationMm),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Navigation,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .rotate(blowDeg),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%.1f m/s", item.windSpeedMs),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%.0f°", item.temperatureC),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(34.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatIsoHour(iso: String): String {
+    val tIdx = iso.indexOf('T')
+    return if (tIdx >= 0 && iso.length >= tIdx + 6) {
+        iso.substring(tIdx + 1, tIdx + 6)
+    } else {
+        iso
+    }
+}
+
+private fun weatherLabelFromSymbol(symbol: String): String {
+    val base = symbol.substringBefore('_')
+    return when (base) {
+        "clearsky" -> "Klarvær"
+        "fair" -> "Lettskyet"
+        "partlycloudy" -> "Delvis skyet"
+        "cloudy" -> "Skyet"
+        "fog" -> "Tåke"
+        "lightrain", "lightrainshowers" -> "Lett regn"
+        "rain", "rainshowers" -> "Regn"
+        "heavyrain", "heavyrainshowers" -> "Kraftig regn"
+        "sleet", "lightsleet", "heavysleet", "sleetshowers" -> "Sludd"
+        "lightsnow", "lightsnowshowers" -> "Lett snø"
+        "snow", "snowshowers" -> "Snø"
+        "heavysnow", "heavysnowshowers" -> "Kraftig snø"
+        else -> if (base.isBlank()) "Vær" else base
     }
 }
 

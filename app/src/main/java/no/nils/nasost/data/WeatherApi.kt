@@ -15,8 +15,8 @@ class WeatherApi {
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
-     * Fetches current wind speed, wind direction, and air temperature from
-     * Meteorologisk institutt (Yr) open Locationforecast 2.0 API.
+     * Fetches current weather and hourly forecast from Meteorologisk institutt (Yr)
+     * open Locationforecast 2.0 API.
      */
     suspend fun fetchWind(lat: Double, lon: Double): Result<WindInfo> = withContext(Dispatchers.IO) {
         runCatching {
@@ -30,7 +30,7 @@ class WeatherApi {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = 8000
-                setRequestProperty("User-Agent", "NasOst-Android/1.0 github.com/nasost-jaktlag")
+                setRequestProperty("User-Agent", "NasOst-Android/1.0 github.com/nilsnaas/Nasost")
                 setRequestProperty("Accept", "application/json")
             }
             try {
@@ -40,21 +40,41 @@ class WeatherApi {
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val root = json.parseToJsonElement(body).jsonObject
-                val details = root["properties"]?.jsonObject
-                    ?.get("timeseries")?.jsonArray?.firstOrNull()?.jsonObject
-                    ?.get("data")?.jsonObject
-                    ?.get("instant")?.jsonObject
-                    ?.get("details")?.jsonObject
+                val timeseries = root["properties"]?.jsonObject
+                    ?.get("timeseries")?.jsonArray
                     ?: throw IllegalStateException("Mangler værdata")
 
-                val speed = details["wind_speed"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                val dir = details["wind_from_direction"]?.jsonPrimitive?.doubleOrNull ?: 0.0
-                val temp = details["air_temperature"]?.jsonPrimitive?.doubleOrNull ?: 0.0
+                val forecasts = timeseries.take(18).mapNotNull { entry ->
+                    val obj = entry.jsonObject
+                    val time = obj["time"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    val data = obj["data"]?.jsonObject ?: return@mapNotNull null
+                    val details = data["instant"]?.jsonObject?.get("details")?.jsonObject ?: return@mapNotNull null
+                    val next1h = data["next_1_hours"]?.jsonObject
+                    val next6h = data["next_6_hours"]?.jsonObject
+                    val symbol = next1h?.get("summary")?.jsonObject?.get("symbol_code")?.jsonPrimitive?.content
+                        ?: next6h?.get("summary")?.jsonObject?.get("symbol_code")?.jsonPrimitive?.content
+                        ?: ""
+                    val precip = next1h?.get("details")?.jsonObject?.get("precipitation_amount")?.jsonPrimitive?.doubleOrNull
+                        ?: next6h?.get("details")?.jsonObject?.get("precipitation_amount")?.jsonPrimitive?.doubleOrNull
+                        ?: 0.0
 
+                    HourlyForecast(
+                        timeIso = time,
+                        temperatureC = details["air_temperature"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        windSpeedMs = details["wind_speed"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        windFromDeg = details["wind_from_direction"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        precipitationMm = precip,
+                        symbolCode = symbol,
+                    )
+                }
+
+                val first = forecasts.firstOrNull() ?: throw IllegalStateException("Tom værliste")
                 WindInfo(
-                    speedMs = speed,
-                    fromDirectionDeg = dir,
-                    temperatureC = temp,
+                    speedMs = first.windSpeedMs,
+                    fromDirectionDeg = first.windFromDeg,
+                    temperatureC = first.temperatureC,
+                    symbolCode = first.symbolCode,
+                    hourly = forecasts,
                 )
             } finally {
                 conn.disconnect()

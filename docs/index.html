@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NåsØst" />
+  <meta name="theme-color" content="#1B3B2B" />
+  <title>NåsØst – Jaktkart</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Top HUD -->
+  <div class="top-hud">
+    <div class="top-card">
+      <div class="logo-badge">NØ</div>
+      <div class="top-text">
+        <div class="app-title">NåsØst Jaktkart</div>
+        <div id="current-prop-text" class="prop-line">Søker etter GPS-signal…</div>
+      </div>
+      <button id="yr-btn" class="yr-pill" type="button" aria-label="Værmelding fra Yr">
+        <span class="yr-badge">Yr</span>
+        <span id="yr-summary">Vær</span>
+      </button>
+      <button id="search-btn" class="icon-btn" type="button" aria-label="Søk">🔍</button>
+    </div>
+
+    <div id="terrain-banner" class="terrain-banner hidden"></div>
+  </div>
+
+  <!-- Right floating quick actions -->
+  <div class="right-fabs">
+    <button id="measure-btn" class="round-fab" type="button" title="Mål avstand">📏</button>
+    <button id="gps-btn" class="round-fab primary" type="button" title="Min GPS">◎</button>
+  </div>
+
+  <!-- Measure / Property info card -->
+  <div id="info-card" class="info-card hidden"></div>
+
+  <!-- Bottom navigation bar -->
+  <nav class="bottom-bar" aria-label="Hovedmeny">
+    <button id="nav-posts" class="nav-item" type="button"><span>📍</span><small>Poster</small></button>
+    <button id="nav-team" class="nav-item" type="button"><span>👥</span><small>Jaktlag</small></button>
+    <button id="nav-add" class="nav-add" type="button" title="Ny post">+</button>
+    <button id="nav-layers" class="nav-item" type="button"><span>🗺️</span><small>Kartlag</small></button>
+    <button id="nav-settings" class="nav-item" type="button"><span>⚙️</span><small>Innst.</small></button>
+  </nav>
+
+  <!-- Twilight / Night-vision overlay -->
+  <div id="twilight-overlay" class="twilight-overlay hidden"></div>
+
+  <!-- Modal Sheet -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden">
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-header">
+        <h2 id="sheet-title">Meny</h2>
+        <button id="sheet-close" class="icon-btn" type="button" aria-label="Lukk">✕</button>
+      </div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>

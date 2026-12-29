@@ -355,22 +355,39 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         map.invalidate()
     }
 
-    // Highlight NåsØst hunting terrain (Drangedal 4016: 7/5, 7/6, 7/33, 7/34)
-    LaunchedEffect(state.terrainPolygons, state.showHuntingTerrain, mapViewRef) {
+    // Highlight NåsØst hunting terrain (Drangedal 4016: 7/5++ Nils and 7/6 Gunnar)
+    LaunchedEffect(
+        state.terrainPolygons,
+        state.showNilsTerrain,
+        state.showGunnarTerrain,
+        mapViewRef,
+    ) {
         val map = mapViewRef ?: return@LaunchedEffect
         terrainPolygonsRef.forEach { map.overlays.remove(it) }
         terrainPolygonsRef = emptyList()
 
-        if (state.showHuntingTerrain && state.terrainPolygons.isNotEmpty()) {
-            val polys = state.terrainPolygons.map { terrainPoly ->
+        val activePolys = state.terrainPolygons.filter { poly ->
+            val isGunnar = poly.matrikkelnummer == "7/6"
+            if (isGunnar) state.showGunnarTerrain else state.showNilsTerrain
+        }
+
+        if (activePolys.isNotEmpty()) {
+            val polys = activePolys.map { terrainPoly ->
+                val isGunnar = terrainPoly.matrikkelnummer == "7/6"
                 Polygon(map).apply {
                     points = terrainPoly.outerRing.map { it.toGeoPoint() }
                     if (terrainPoly.holes.isNotEmpty()) {
                         holes = terrainPoly.holes.map { hole -> hole.map { it.toGeoPoint() } }
                     }
-                    title = "NåsØst jaktterreng (${terrainPoly.matrikkelnummer})"
-                    fillPaint.color = AndroidColor.argb(60, 34, 197, 94)
-                    outlinePaint.color = AndroidColor.rgb(21, 128, 61)
+                    val owner = if (isGunnar) "Gunnar" else "Nils"
+                    title = "NåsØst ($owner • ${terrainPoly.matrikkelnummer})"
+                    if (isGunnar) {
+                        fillPaint.color = AndroidColor.argb(60, 20, 184, 166)
+                        outlinePaint.color = AndroidColor.rgb(15, 118, 110)
+                    } else {
+                        fillPaint.color = AndroidColor.argb(60, 34, 197, 94)
+                        outlinePaint.color = AndroidColor.rgb(21, 128, 61)
+                    }
                     outlinePaint.strokeWidth = 6f
                 }
             }
@@ -503,22 +520,25 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     // Render live team member locations
-    LaunchedEffect(state.teamMembers, mapViewRef) {
+    LaunchedEffect(state.teamMembers, state.showLiveData, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
         teamMarkersRef.forEach { map.overlays.remove(it) }
-        val now = System.currentTimeMillis()
-        val markers = state.teamMembers.map { member ->
-            val minsAgo = ((now - member.updatedAtMillis) / 60_000L).coerceAtLeast(0)
-            Marker(map).apply {
-                position = GeoPoint(member.lat, member.lon)
-                icon = MarkerIconFactory.createTeamMemberIcon(context, member.name)
-                title = "Jeger: ${member.name}"
-                snippet = if (minsAgo == 0L) "Oppdatert nå" else "$minsAgo min siden"
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+        teamMarkersRef = emptyList()
+        if (state.showLiveData && state.teamMembers.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            val markers = state.teamMembers.map { member ->
+                val minsAgo = ((now - member.updatedAtMillis) / 60_000L).coerceAtLeast(0)
+                Marker(map).apply {
+                    position = GeoPoint(member.lat, member.lon)
+                    icon = MarkerIconFactory.createTeamMemberIcon(context, member.name)
+                    title = "Jeger: ${member.name}"
+                    snippet = if (minsAgo == 0L) "Oppdatert nå" else "$minsAgo min siden"
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                }
             }
+            markers.forEach { map.overlays.add(it) }
+            teamMarkersRef = markers
         }
-        markers.forEach { map.overlays.add(it) }
-        teamMarkersRef = markers
         map.invalidate()
     }
 
@@ -557,6 +577,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         state.currentGpsLon,
         state.windInfo,
         state.showScentCone,
+        state.showLiveData,
         state.showDistanceRings,
         mapViewRef,
     ) {
@@ -582,7 +603,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             }
 
             val wind = state.windInfo
-            if (state.showScentCone && wind != null) {
+            if (state.showLiveData && state.showScentCone && wind != null) {
                 val conePts = createSectorPoints(
                     center = center,
                     centerBearingDeg = wind.blowingToDeg,
@@ -746,6 +767,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         val prop = state.currentProperty
                         Text(
                             text = when {
+                                !state.showLiveData -> "Live-data er slått av"
                                 prop != null -> "Du står på: ${prop.fullLabel}"
                                 hasLocationPermission -> "Søker etter GPS-signal…"
                                 else -> "Trykk på kartet for eiendom"
@@ -758,11 +780,13 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         )
                     }
 
-                    val wind = state.windInfo
-                    if (wind != null) {
-                        WindPill(wind = wind, onClick = { showWeatherSheet = true })
-                    } else {
-                        YrBadgeButton(onClick = { showWeatherSheet = true })
+                    if (state.showLiveData) {
+                        val wind = state.windInfo
+                        if (wind != null) {
+                            WindPill(wind = wind, onClick = { showWeatherSheet = true })
+                        } else {
+                            YrBadgeButton(onClick = { showWeatherSheet = true })
+                        }
                     }
 
                     IconButton(onClick = { showSearchSheet = true }) {
@@ -971,7 +995,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             LayersSheetContent(
                 state = state,
                 onSelectBaseLayer = viewModel::setBaseLayer,
-                onToggleHuntingTerrain = viewModel::setShowHuntingTerrain,
+                onToggleNilsTerrain = viewModel::setShowNilsTerrain,
+                onToggleGunnarTerrain = viewModel::setShowGunnarTerrain,
+                onToggleLiveData = viewModel::setShowLiveData,
                 onToggleBoundaries = viewModel::setShowBoundaries,
                 onToggleIds = viewModel::setShowPropertyIds,
                 onTogglePoints = viewModel::setShowBoundaryPoints,
@@ -1571,7 +1597,9 @@ private fun SelectedPropertyCard(
 private fun LayersSheetContent(
     state: NasOstUiState,
     onSelectBaseLayer: (KartverketBaseLayer) -> Unit,
-    onToggleHuntingTerrain: (Boolean) -> Unit,
+    onToggleNilsTerrain: (Boolean) -> Unit,
+    onToggleGunnarTerrain: (Boolean) -> Unit,
+    onToggleLiveData: (Boolean) -> Unit,
     onToggleBoundaries: (Boolean) -> Unit,
     onToggleIds: (Boolean) -> Unit,
     onTogglePoints: (Boolean) -> Unit,
@@ -1592,7 +1620,9 @@ private fun LayersSheetContent(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("NåsØst jaktterreng (Drangedal)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        LayerToggleRow("Marker jaktterreng (7/5, 7/6, 7/33, 7/34)", state.showHuntingTerrain, onToggleHuntingTerrain)
+        LayerToggleRow("Marker 7/5 + + (Nils)", state.showNilsTerrain, onToggleNilsTerrain)
+        LayerToggleRow("Marker 7/6 (Gunnar)", state.showGunnarTerrain, onToggleGunnarTerrain)
+        LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
         OutlinedButton(
             onClick = onCenterOnTerrain,
             modifier = Modifier.fillMaxWidth(),

@@ -44,7 +44,9 @@ data class NasOstUiState(
     val showLidarTrails: Boolean = true,
     val showScentCone: Boolean = true,
     val showDistanceRings: Boolean = false,
-    val showHuntingTerrain: Boolean = true,
+    val showNilsTerrain: Boolean = true,
+    val showGunnarTerrain: Boolean = true,
+    val showLiveData: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
     val batterySaverOnPost: Boolean = false,
     val twilightMode: Boolean = false,
@@ -104,7 +106,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             while (true) {
                 val s = _uiState.value
-                if (s.teamSyncEnabled && s.teamCode.isNotBlank()) {
+                if (s.showLiveData && s.teamSyncEnabled && s.teamCode.isNotBlank()) {
                     val lat = s.currentGpsLat
                     val lon = s.currentGpsLon
                     if (lat != null && lon != null && s.memberName.isNotBlank()) {
@@ -169,8 +171,16 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(showDistanceRings = show) }
     }
 
-    fun setShowHuntingTerrain(show: Boolean) {
-        _uiState.update { it.copy(showHuntingTerrain = show) }
+    fun setShowNilsTerrain(show: Boolean) {
+        _uiState.update { it.copy(showNilsTerrain = show) }
+    }
+
+    fun setShowGunnarTerrain(show: Boolean) {
+        _uiState.update { it.copy(showGunnarTerrain = show) }
+    }
+
+    fun setShowLiveData(show: Boolean) {
+        _uiState.update { it.copy(showLiveData = show) }
     }
 
     fun setOutOfBoundsAlertEnabled(enabled: Boolean) {
@@ -270,7 +280,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 terrainStatus = newStatus,
             )
         }
-        if (lookupProperty) {
+        if (lookupProperty && _uiState.value.showLiveData) {
             lookupCurrentGpsProperty(lat, lon)
             refreshWind(lat, lon)
         }

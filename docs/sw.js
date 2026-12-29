@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nasost-pwa-v1';
+const CACHE_NAME = 'nasost-pwa-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -30,8 +30,15 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin === location.origin) {
+    // Network-first so iPhone PWA always picks up latest updates when online
     event.respondWith(
-      caches.match(event.request).then((cached) => cached || fetch(event.request))
+      fetch(event.request)
+        .then((res) => {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          return res;
+        })
+        .catch(() => caches.match(event.request))
     );
   }
 });

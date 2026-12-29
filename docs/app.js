@@ -605,16 +605,36 @@
       };
       b.querySelector('#tm-send').onclick = async () => {
         const txt = b.querySelector('#tm-chat').value.trim();
-        if (!txt || !state.team.code) return;
-        const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
-          method: 'POST',
-          headers: { 'Title': 'NasOstChat' },
-          body: JSON.stringify({ sender: state.team.name || 'Jeger', text: txt, sentAtMillis: Date.now() }),
-        });
-        b.querySelector('#tm-chat').value = '';
-        await syncTeam();
-        document.getElementById('nav-team').click();
+        const nameVal = b.querySelector('#tm-name').value.trim();
+        const codeVal = b.querySelector('#tm-code').value.trim();
+        if (!txt) return;
+        if (!codeVal) {
+          alert('Skriv inn en lagkode først.');
+          return;
+        }
+        state.team = {
+          name: nameVal || state.team.name || 'iPhone',
+          code: codeVal,
+          enabled: true,
+        };
+        localStorage.setItem(STORAGE_TEAM, JSON.stringify(state.team));
+
+        const topic = 'nasost_jakt_' + codeVal.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        const msgObj = { sender: state.team.name, text: txt, sentAtMillis: Date.now() };
+        try {
+          const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+            method: 'POST',
+            headers: { 'Title': 'NasOstChat' },
+            body: JSON.stringify(msgObj),
+          });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          state.teamChats.push(msgObj);
+          state.lastSeenChatMs = msgObj.sentAtMillis;
+          b.querySelector('#tm-chat').value = '';
+          document.getElementById('nav-team').click();
+        } catch (err) {
+          alert('Kunne ikke sende melding: ' + err.message);
+        }
       };
     });
   };

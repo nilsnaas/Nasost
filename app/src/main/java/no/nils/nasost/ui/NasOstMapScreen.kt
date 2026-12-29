@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -92,6 +95,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -2007,6 +2011,7 @@ private fun TeamSyncSheetContent(
     var memberName by remember { mutableStateOf(state.memberName) }
     var chatInput by remember { mutableStateOf("") }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewRotation by remember { mutableIntStateOf(0) }
     val chatTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     val cameraFile = remember { File(context.cacheDir, "nasost_chat_photo.jpg") }
@@ -2135,7 +2140,10 @@ private fun TeamSyncSheetContent(
                                             .fillMaxWidth()
                                             .height(180.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .clickable { previewBitmap = bmp },
+                                            .clickable {
+                                                previewRotation = 0
+                                                previewBitmap = bmp
+                                            },
                                     )
                                 }
                             }
@@ -2187,20 +2195,31 @@ private fun TeamSyncSheetContent(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Fullskjermbilde",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .rotate(previewRotation.toFloat()),
                 )
-                IconButton(
-                    onClick = { previewBitmap = null },
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
                         .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Lukk bilde",
-                        tint = Color.White,
-                    )
+                    IconButton(onClick = { previewRotation = (previewRotation + 90) % 360 }) {
+                        Icon(
+                            imageVector = Icons.Default.RotateRight,
+                            contentDescription = "Roter 90°",
+                            tint = Color.White,
+                        )
+                    }
+                    IconButton(onClick = { previewBitmap = null }) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Lukk bilde",
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
         }
@@ -2488,17 +2507,38 @@ private fun bearingDegrees(a: LatLon, b: LatLon): Double {
 private fun encodeCompressedJpegBase64(file: File): String? {
     return runCatching {
         val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val exifOrientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val rotationDeg = when (exifOrientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+
+        val oriented = if (rotationDeg != 0f) {
+            val m = Matrix().apply { postRotate(rotationDeg) }
+            Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        } else {
+            raw
+        }
+
         val maxDim = 800f
-        val scale = minOf(1f, maxDim / maxOf(raw.width, raw.height).toFloat())
+        val scale = minOf(1f, maxDim / maxOf(oriented.width, oriented.height).toFloat())
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
-                raw,
-                (raw.width * scale).toInt().coerceAtLeast(1),
-                (raw.height * scale).toInt().coerceAtLeast(1),
+                oriented,
+                (oriented.width * scale).toInt().coerceAtLeast(1),
+                (oriented.height * scale).toInt().coerceAtLeast(1),
                 true,
             )
         } else {
-            raw
+            oriented
         }
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 65, out)

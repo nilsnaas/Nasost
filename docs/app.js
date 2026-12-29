@@ -559,9 +559,18 @@
     document.getElementById('nav-team').click();
   };
 
+  let lightboxDeg = 0;
   window.__openLightbox = (src) => {
-    document.getElementById('img-lightbox-img').src = src;
+    lightboxDeg = 0;
+    const img = document.getElementById('img-lightbox-img');
+    img.src = src;
+    img.style.transform = 'rotate(0deg)';
     document.getElementById('img-lightbox').classList.remove('hidden');
+  };
+  document.getElementById('img-lightbox-rotate').onclick = (e) => {
+    e.stopPropagation();
+    lightboxDeg = (lightboxDeg + 90) % 360;
+    document.getElementById('img-lightbox-img').style.transform = `rotate(${lightboxDeg}deg)`;
   };
   document.getElementById('img-lightbox').onclick = () => {
     document.getElementById('img-lightbox').classList.add('hidden');

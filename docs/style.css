@@ -360,6 +360,7 @@ html, body, #map {
   object-fit: contain;
 }
 
+.lightbox-rotate,
 .lightbox-close {
   position: fixed;
   top: max(14px, env(safe-area-inset-top));
@@ -372,4 +373,8 @@ html, body, #map {
   border-radius: 50%;
   font-size: 20px;
   cursor: pointer;
+}
+
+.lightbox-rotate {
+  right: 64px;
 }

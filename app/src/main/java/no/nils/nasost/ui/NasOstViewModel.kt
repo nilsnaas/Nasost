@@ -51,6 +51,7 @@ data class NasOstUiState(
     val showNilsTerrain: Boolean = true,
     val showGunnarTerrain: Boolean = true,
     val showLiveData: Boolean = true,
+    val showTerrainStatusBanner: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
     val batterySaverOnPost: Boolean = false,
     val twilightMode: Boolean = false,
@@ -205,6 +206,10 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowLiveData(show: Boolean) {
         _uiState.update { it.copy(showLiveData = show) }
+    }
+
+    fun setShowTerrainStatusBanner(show: Boolean) {
+        _uiState.update { it.copy(showTerrainStatusBanner = show) }
     }
 
     fun setOutOfBoundsAlertEnabled(enabled: Boolean) {

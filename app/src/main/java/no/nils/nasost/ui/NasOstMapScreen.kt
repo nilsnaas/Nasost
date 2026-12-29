@@ -791,19 +791,20 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                             fontWeight = FontWeight.Bold,
                         )
                         val prop = state.currentProperty
-                        Text(
-                            text = when {
-                                !state.showLiveData -> "Live-data er slått av"
-                                prop != null -> "Du står på: ${prop.fullLabel}"
-                                hasLocationPermission -> "Søker etter GPS-signal…"
-                                else -> "Trykk på kartet for eiendom"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (state.showLiveData) {
+                            Text(
+                                text = when {
+                                    prop != null -> "Du står på: ${prop.fullLabel}"
+                                    hasLocationPermission -> "Søker etter GPS-signal…"
+                                    else -> "Trykk på kartet for eiendom"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
 
                     if (state.showLiveData) {
@@ -832,7 +833,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 )
             }
 
-            TerrainStatusBanner(status = state.terrainStatus)
+            if (state.showTerrainStatusBanner) {
+                TerrainStatusBanner(status = state.terrainStatus)
+            }
         }
 
         // Right-side compact dark circular buttons (Measure, Offline, My GPS)
@@ -1023,7 +1026,6 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onSelectBaseLayer = viewModel::setBaseLayer,
                 onToggleNilsTerrain = viewModel::setShowNilsTerrain,
                 onToggleGunnarTerrain = viewModel::setShowGunnarTerrain,
-                onToggleLiveData = viewModel::setShowLiveData,
                 onToggleBoundaries = viewModel::setShowBoundaries,
                 onToggleIds = viewModel::setShowPropertyIds,
                 onTogglePoints = viewModel::setShowBoundaryPoints,
@@ -1049,6 +1051,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         ModalBottomSheet(onDismissRequest = { showSettingsSheet = false }) {
             SettingsSheetContent(
                 state = state,
+                onToggleLiveData = viewModel::setShowLiveData,
+                onToggleTerrainStatusBanner = viewModel::setShowTerrainStatusBanner,
                 onToggleOutOfBoundsAlert = viewModel::setOutOfBoundsAlertEnabled,
                 onToggleBatterySaver = viewModel::setBatterySaverOnPost,
                 onToggleTwilight = viewModel::setTwilightMode,
@@ -1628,7 +1632,6 @@ private fun LayersSheetContent(
     onSelectBaseLayer: (KartverketBaseLayer) -> Unit,
     onToggleNilsTerrain: (Boolean) -> Unit,
     onToggleGunnarTerrain: (Boolean) -> Unit,
-    onToggleLiveData: (Boolean) -> Unit,
     onToggleBoundaries: (Boolean) -> Unit,
     onToggleIds: (Boolean) -> Unit,
     onTogglePoints: (Boolean) -> Unit,
@@ -1654,7 +1657,6 @@ private fun LayersSheetContent(
         Text("NåsØst jaktterreng (Drangedal)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         LayerToggleRow("Marker 7/5 + + (Nils)", state.showNilsTerrain, onToggleNilsTerrain)
         LayerToggleRow("Marker 7/6 (Gunnar)", state.showGunnarTerrain, onToggleGunnarTerrain)
-        LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
         OutlinedButton(
             onClick = onCenterOnTerrain,
             modifier = Modifier.fillMaxWidth(),
@@ -1708,6 +1710,8 @@ private fun LayersSheetContent(
 @Composable
 private fun SettingsSheetContent(
     state: NasOstUiState,
+    onToggleLiveData: (Boolean) -> Unit,
+    onToggleTerrainStatusBanner: (Boolean) -> Unit,
     onToggleOutOfBoundsAlert: (Boolean) -> Unit,
     onToggleBatterySaver: (Boolean) -> Unit,
     onToggleTwilight: (Boolean) -> Unit,
@@ -1720,6 +1724,8 @@ private fun SettingsSheetContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Innstillinger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
+        LayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)
         LayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
         LayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
         LayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)

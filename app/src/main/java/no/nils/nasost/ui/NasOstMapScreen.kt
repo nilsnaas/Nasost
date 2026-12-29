@@ -226,6 +226,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var myLocationOverlayRef by remember { mutableStateOf<MyLocationNewOverlay?>(null) }
     var wmsOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
+    var stedsnavnOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var terrainPolygonsRef by remember { mutableStateOf<List<Polygon>>(emptyList()) }
     var selectedPolygonRef by remember { mutableStateOf<Polygon?>(null) }
     var postOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
@@ -271,6 +272,26 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             }
             map.overlays.add(0, overlay)
             wmsOverlayRef = overlay
+        }
+        map.invalidate()
+    }
+
+    // Show Norwegian place names overlay on Flyfoto
+    LaunchedEffect(state.baseLayer, state.showPlaceNamesOnFlyfoto, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        stedsnavnOverlayRef?.let { map.overlays.remove(it) }
+        stedsnavnOverlayRef = null
+
+        if (state.baseLayer == KartverketBaseLayer.FLYFOTO && state.showPlaceNamesOnFlyfoto) {
+            val stedsnavnSource = KartverketTileSources.createStedsnavnWmsTileSource()
+            val tileProvider = MapTileProviderBasic(context, stedsnavnSource)
+            val overlay = TilesOverlay(tileProvider, context).apply {
+                loadingBackgroundColor = AndroidColor.TRANSPARENT
+                loadingLineColor = AndroidColor.TRANSPARENT
+            }
+            val insertIndex = if (wmsOverlayRef != null) 1 else 0
+            map.overlays.add(insertIndex.coerceAtMost(map.overlays.size), overlay)
+            stedsnavnOverlayRef = overlay
         }
         map.invalidate()
     }
@@ -774,6 +795,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleBoundaries = viewModel::setShowBoundaries,
                 onToggleIds = viewModel::setShowPropertyIds,
                 onTogglePoints = viewModel::setShowBoundaryPoints,
+                onTogglePlaceNamesOnFlyfoto = viewModel::setShowPlaceNamesOnFlyfoto,
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
@@ -1143,6 +1165,7 @@ private fun LayersSheetContent(
     onToggleBoundaries: (Boolean) -> Unit,
     onToggleIds: (Boolean) -> Unit,
     onTogglePoints: (Boolean) -> Unit,
+    onTogglePlaceNamesOnFlyfoto: (Boolean) -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -1187,6 +1210,7 @@ private fun LayersSheetContent(
         LayerToggleRow("Eiendomsgrenser (teig)", state.showBoundaries, onToggleBoundaries)
         LayerToggleRow("Gnr/Bnr-nummer på kartet", state.showPropertyIds, onToggleIds)
         LayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
+        LayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
 
         Spacer(modifier = Modifier.height(12.dp))
     }

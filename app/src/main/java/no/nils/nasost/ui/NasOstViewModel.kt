@@ -36,6 +36,7 @@ data class NasOstUiState(
     val showBoundaries: Boolean = true,
     val showPropertyIds: Boolean = true,
     val showBoundaryPoints: Boolean = false,
+    val showPlaceNamesOnFlyfoto: Boolean = true,
     val showHuntingTerrain: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
     val batterySaverOnPost: Boolean = false,
@@ -132,6 +133,10 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowBoundaryPoints(show: Boolean) {
         _uiState.update { it.copy(showBoundaryPoints = show) }
+    }
+
+    fun setShowPlaceNamesOnFlyfoto(show: Boolean) {
+        _uiState.update { it.copy(showPlaceNamesOnFlyfoto = show) }
     }
 
     fun setShowHuntingTerrain(show: Boolean) {

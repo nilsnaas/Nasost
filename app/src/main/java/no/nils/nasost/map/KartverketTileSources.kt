@@ -126,4 +126,52 @@ object KartverketTileSources {
             }
         }
     }
+
+    /**
+     * Transparent WMS overlay with Norwegian place names (https://wms.geonorge.no/skwms1/wms.stedsnavnenkel)
+     * ideal for showing place names on top of Flyfoto / Satellite imagery.
+     */
+    fun createStedsnavnWmsTileSource(): OnlineTileSourceBase {
+        return object : OnlineTileSourceBase(
+            "kartverket_stedsnavnenkel",
+            10,
+            19,
+            256,
+            ".png",
+            arrayOf("https://wms.geonorge.no/skwms1/wms.stedsnavnenkel"),
+            "© Kartverket / Geonorge",
+        ) {
+            override fun getTileURLString(pMapTileIndex: Long): String {
+                val z = MapTileIndex.getZoom(pMapTileIndex)
+                val x = MapTileIndex.getX(pMapTileIndex)
+                val y = MapTileIndex.getY(pMapTileIndex)
+
+                val mapSize = 2.0 * WEB_MERCATOR_HALF_WORLD
+                val tileSize = mapSize / (1 shl z).toDouble()
+                val minX = -WEB_MERCATOR_HALF_WORLD + x * tileSize
+                val maxX = -WEB_MERCATOR_HALF_WORLD + (x + 1) * tileSize
+                val maxY = WEB_MERCATOR_HALF_WORLD - y * tileSize
+                val minY = WEB_MERCATOR_HALF_WORLD - (y + 1) * tileSize
+
+                val bbox = String.format(
+                    Locale.US,
+                    "%.4f,%.4f,%.4f,%.4f",
+                    minX,
+                    minY,
+                    maxX,
+                    maxY,
+                )
+
+                return "https://wms.geonorge.no/skwms1/wms.stedsnavnenkel" +
+                    "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap" +
+                    "&LAYERS=stedsnavnenkel" +
+                    "&STYLES=" +
+                    "&SRS=EPSG:3857" +
+                    "&BBOX=$bbox" +
+                    "&WIDTH=256&HEIGHT=256" +
+                    "&FORMAT=image/png" +
+                    "&TRANSPARENT=TRUE"
+            }
+        }
+    }
 }

@@ -1210,7 +1210,15 @@ private fun SettingsSheetContent(
         LayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
         LayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
         LayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)
-        Spacer(modifier = Modifier.height(16.dp))
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        Text(
+            text = "Laget av Nils Naas 2026",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+        )
     }
 }
 

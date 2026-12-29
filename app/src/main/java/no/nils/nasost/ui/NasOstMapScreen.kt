@@ -8,6 +8,7 @@ import android.graphics.Color as AndroidColor
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -209,10 +210,21 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
         if (hasLocationPermission) {
             runCatching {
-                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            }.getOrNull()?.let { loc ->
-                viewModel.updateGpsLocation(loc.latitude, loc.longitude, lookupProperty = true)
+                val bestLast = listOfNotNull(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching { lm.getLastKnownLocation(LocationManager.FUSED_PROVIDER) }.getOrNull()
+                    } else null,
+                    lm.getLastKnownLocation(LocationManager.GPS_PROVIDER),
+                    lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER),
+                ).maxByOrNull { it.time }
+                bestLast?.let { loc ->
+                    viewModel.updateGpsLocation(loc.latitude, loc.longitude, lookupProperty = true)
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, minTimeMs, minDistM, listener)
+                }
             }
             runCatching {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, minTimeMs, minDistM, listener)
@@ -604,7 +616,15 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     }
                     overlays.add(scaleBarOverlay)
 
-                    val locationOverlay = MyLocationNewOverlay(GpsMyLocationProvider(ctx), this).apply {
+                    val gpsProvider = GpsMyLocationProvider(ctx).apply {
+                        locationUpdateMinTime = 2000L
+                        locationUpdateMinDistance = 3f
+                        addLocationSource(LocationManager.NETWORK_PROVIDER)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            addLocationSource(LocationManager.FUSED_PROVIDER)
+                        }
+                    }
+                    val locationOverlay = MyLocationNewOverlay(gpsProvider, this).apply {
                         enableMyLocation()
                         if (state.followGps) enableFollowLocation()
                     }
@@ -628,19 +648,19 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                tonalElevation = 8.dp,
+                shadowElevation = 8.dp,
+                color = MaterialTheme.colorScheme.surface,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
@@ -668,18 +688,20 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     ) {
                         Text(
                             text = "NåsØst Jaktkart",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                         )
                         val prop = state.currentProperty
                         Text(
                             text = when {
                                 prop != null -> "Du står på: ${prop.fullLabel}"
-                                hasLocationPermission -> "Venter på GPS / eiendomsdata…"
-                                else -> "Trykk på kartet for eiendom (gnr/bnr)"
+                                hasLocationPermission -> "Søker etter GPS-signal…"
+                                else -> "Trykk på kartet for eiendom"
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -689,12 +711,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     if (wind != null) {
                         WindPill(wind = wind, onClick = { showWeatherSheet = true })
                     } else {
-                        IconButton(onClick = { showWeatherSheet = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Cloud,
-                                contentDescription = "Værmelding fra Yr",
-                            )
-                        }
+                        YrBadgeButton(onClick = { showWeatherSheet = true })
                     }
 
                     IconButton(onClick = { showSearchSheet = true }) {
@@ -760,11 +777,14 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         )
                     } else {
                         viewModel.setFollowGps(true)
-                        val lat = state.currentGpsLat
-                        val lon = state.currentGpsLon
+                        myLocationOverlayRef?.enableMyLocation()
+                        myLocationOverlayRef?.enableFollowLocation()
+                        val overlayLoc = myLocationOverlayRef?.myLocation
+                        val lat = state.currentGpsLat ?: overlayLoc?.latitude
+                        val lon = state.currentGpsLon ?: overlayLoc?.longitude
                         if (lat != null && lon != null) {
-                            mapViewRef?.controller?.animateTo(GeoPoint(lat, lon))
-                            viewModel.lookupCurrentGpsProperty(lat, lon)
+                            mapViewRef?.controller?.animateTo(GeoPoint(lat, lon), 15.5, 500L)
+                            viewModel.updateGpsLocation(lat, lon, lookupProperty = true)
                         }
                     }
                 },
@@ -1071,6 +1091,50 @@ private fun BottomBarIcon(
 }
 
 @Composable
+private fun YrBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF00B9F1)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Yr",
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
+@Composable
+private fun YrBadgeButton(onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            YrBadge()
+            Text(
+                text = "Vær",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
 private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -1081,10 +1145,11 @@ private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            YrBadge()
             Icon(
                 imageVector = Icons.Default.Navigation,
                 contentDescription = "Værmelding fra Yr",
@@ -1094,9 +1159,10 @@ private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
             )
             Text(
-                text = String.format(Locale.US, "%.1f m/s %s • %.0f°", wind.speedMs, wind.cardinalFrom, wind.temperatureC),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = String.format(Locale.US, "%.1f m/s • %.0f°", wind.speedMs, wind.temperatureC),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
             )
         }
     }

@@ -13,7 +13,7 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
   - Lagre *Jaktpost* (med valgfri 90° trygg skuddsektor), *Skuddplass* (med fluktretning-pil), *Sikkerhetssone* (150 m rød sone), *Grensepunkt*, *Observasjon* og *Parkering* med egne fargekodede ikoner.
   - Eksporter og importer poster som `.json`-fil for enkel deling med jaktlaget.
 - **Avstandsmåler, avstandsringer & målestokk:** Mål avstand i meter/km og retning i grader, slå på konsentriske avstandsringer (`75 m`, `150 m`, `300 m`, `400 m`) rundt din posisjon, og se målestokk rett på kartet.
-- **Vind, vær & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur fra `api.met.no`, samt en valgfri vitringskjegle (`350 m`) som viser hvor lukten bærer fra din posisjon.
+- **Vind, værmelding & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur og valgfri vitringskjegle (`350 m`) fra din posisjon. Trykk på værbrikken øverst for å åpne time-for-time værmelding (18 timer) med nedbør, vind og værtype fra `api.met.no`.
 - **Live posisjon for jaktlaget:** Valgfri posisjonsdeling med felles lagkode via `ntfy.sh`.
 - **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for terrengvarsel (vibrasjon), batterisparing på post og rødt skumringsfilter.
 

@@ -251,6 +251,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var teamMarkersRef by remember { mutableStateOf<List<Marker>>(emptyList()) }
     var measureOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
     var scentAndRingsRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
+    var ownTrackRef by remember { mutableStateOf<Polyline?>(null) }
 
     var showLayersSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -450,7 +451,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     // Render hunting posts, safety circles, shooting sectors, and Skuddplass flight arrows
-    LaunchedEffect(state.huntingPosts, mapViewRef) {
+    LaunchedEffect(state.huntingPosts, state.showPostLabels, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
         postOverlaysRef.forEach { map.overlays.remove(it) }
         val newOverlays = mutableListOf<Overlay>()
@@ -504,7 +505,11 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
 
             val marker = Marker(map).apply {
                 position = center
-                icon = MarkerIconFactory.createPostIcon(context, post.category)
+                icon = MarkerIconFactory.createPostIcon(
+                    context = context,
+                    category = post.category,
+                    label = if (state.showPostLabels) post.name else null,
+                )
                 title = "${post.category.label}: ${post.name}"
                 snippet = listOf(post.propertyLabel, post.note)
                     .filter { it.isNotBlank() }
@@ -520,7 +525,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     // Render live team member locations
-    LaunchedEffect(state.teamMembers, state.showLiveData, mapViewRef) {
+    LaunchedEffect(state.teamMembers, state.showLiveData, state.showPostLabels, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
         teamMarkersRef.forEach { map.overlays.remove(it) }
         teamMarkersRef = emptyList()
@@ -530,7 +535,11 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 val minsAgo = ((now - member.updatedAtMillis) / 60_000L).coerceAtLeast(0)
                 Marker(map).apply {
                     position = GeoPoint(member.lat, member.lon)
-                    icon = MarkerIconFactory.createTeamMemberIcon(context, member.name)
+                    icon = MarkerIconFactory.createTeamMemberIcon(
+                        context = context,
+                        name = member.name,
+                        showLabel = state.showPostLabels,
+                    )
                     title = "Jeger: ${member.name}"
                     snippet = if (minsAgo == 0L) "Oppdatert nå" else "$minsAgo min siden"
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -623,6 +632,23 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
 
         newOverlays.forEach { map.overlays.add(it) }
         scentAndRingsRef = newOverlays
+        map.invalidate()
+    }
+
+    // Render hunter's own breadcrumb track
+    LaunchedEffect(state.ownTrack, state.showOwnTrack, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        ownTrackRef?.let { map.overlays.remove(it) }
+        ownTrackRef = null
+        if (state.showOwnTrack && state.ownTrack.size >= 2) {
+            val line = Polyline(map).apply {
+                setPoints(state.ownTrack.map { it.toGeoPoint() })
+                outlinePaint.color = AndroidColor.rgb(14, 165, 233)
+                outlinePaint.strokeWidth = 5.5f
+            }
+            map.overlays.add(line)
+            ownTrackRef = line
+        }
         map.invalidate()
     }
 
@@ -1007,6 +1033,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleLidarTrails = viewModel::setShowLidarTrails,
                 onToggleScentCone = viewModel::setShowScentCone,
                 onToggleDistanceRings = viewModel::setShowDistanceRings,
+                onToggleOwnTrack = viewModel::setShowOwnTrack,
+                onClearOwnTrack = viewModel::clearOwnTrack,
+                onTogglePostLabels = viewModel::setShowPostLabels,
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
@@ -1087,8 +1116,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 state = state,
                 onApply = { enabled, code, name ->
                     viewModel.configureTeamSync(enabled, code, name)
-                    showTeamSheet = false
                 },
+                onSendChat = viewModel::sendTeamChatMessage,
                 onJumpToMember = { lat, lon ->
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(GeoPoint(lat, lon), 15.5, 600L)
@@ -1609,6 +1638,9 @@ private fun LayersSheetContent(
     onToggleLidarTrails: (Boolean) -> Unit,
     onToggleScentCone: (Boolean) -> Unit,
     onToggleDistanceRings: (Boolean) -> Unit,
+    onToggleOwnTrack: (Boolean) -> Unit,
+    onClearOwnTrack: () -> Unit,
+    onTogglePostLabels: (Boolean) -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -1661,6 +1693,13 @@ private fun LayersSheetContent(
         LayerToggleRow("LiDAR-traktorveier (offline)", state.showLidarTrails, onToggleLidarTrails)
         LayerToggleRow("Vitringskjegle (vind/lukt)", state.showScentCone, onToggleScentCone)
         LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
+        LayerToggleRow("Vis mitt spor", state.showOwnTrack, onToggleOwnTrack)
+        LayerToggleRow("Vis navn på poster & jegere", state.showPostLabels, onTogglePostLabels)
+        if (state.ownTrack.isNotEmpty()) {
+            TextButton(onClick = onClearOwnTrack) {
+                Text("Tøm mitt spor (${state.ownTrack.size} punkt)")
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
     }
@@ -1894,22 +1933,26 @@ private fun HuntingPostsSheetContent(
 private fun TeamSyncSheetContent(
     state: NasOstUiState,
     onApply: (enabled: Boolean, teamCode: String, memberName: String) -> Unit,
+    onSendChat: (String) -> Unit,
     onJumpToMember: (Double, Double) -> Unit,
 ) {
     var enabled by remember { mutableStateOf(state.teamSyncEnabled) }
     var teamCode by remember { mutableStateOf(state.teamCode) }
     var memberName by remember { mutableStateOf(state.memberName) }
+    var chatInput by remember { mutableStateOf("") }
+    val chatTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Jaktlag – Live posisjon", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Jaktlag – Live posisjon & chat", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            text = "Alle i laget som bruker samme lagkode ser hverandres posisjon på kartet i sanntid.",
+            text = "Alle i laget som bruker samme lagkode ser hverandres posisjon og meldinger i sanntid.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1929,18 +1972,18 @@ private fun TeamSyncSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        LayerToggleRow("Del min posisjon med laget", enabled) { enabled = it }
+        LayerToggleRow("Koble til jaktlag (posisjon & chat)", enabled) { enabled = it }
 
         Button(
             onClick = { onApply(enabled, teamCode, memberName) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Lagre innstillinger")
+            Text("Lagre og synkroniser")
         }
 
         if (state.teamMembers.isNotEmpty()) {
             HorizontalDivider()
-            Text("Jegere på nett (${state.teamMembers.size})", style = MaterialTheme.typography.titleSmall)
+            Text("Jegere på nett (${state.teamMembers.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             state.teamMembers.forEach { m ->
                 Row(
                     modifier = Modifier
@@ -1956,6 +1999,60 @@ private fun TeamSyncSheetContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+        }
+
+        if (state.teamSyncEnabled) {
+            HorizontalDivider()
+            Text("Lag-chat", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (state.teamChatMessages.isEmpty()) {
+                Text(
+                    text = "Ingen meldinger ennå. Skriv en kort melding til laget nedenfor.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.teamChatMessages.takeLast(8).forEach { msg ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            tonalElevation = 2.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(
+                                    text = "${msg.sender} • ${chatTimeFmt.format(Date(msg.sentAtMillis))}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(msg.text, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = chatInput,
+                    onValueChange = { chatInput = it },
+                    placeholder = { Text("Skriv melding til laget…") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = chatInput.isNotBlank(),
+                    onClick = {
+                        onSendChat(chatInput)
+                        chatInput = ""
+                    },
+                ) {
+                    Text("Send")
                 }
             }
         }

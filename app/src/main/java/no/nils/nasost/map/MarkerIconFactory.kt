@@ -5,38 +5,66 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import no.nils.nasost.data.PostCategory
 
 object MarkerIconFactory {
-    fun createPostIcon(context: Context, category: PostCategory): Drawable {
+    fun createPostIcon(
+        context: Context,
+        category: PostCategory,
+        label: String? = null,
+    ): Drawable {
         val density = context.resources.displayMetrics.density
-        val sizePx = (34 * density).toInt()
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        val circleSize = (32 * density).toInt()
 
         val fillColor = when (category) {
-            PostCategory.POST -> Color.rgb(217, 119, 36)          // Hunter orange
-            PostCategory.SKUDDPLASS -> Color.rgb(185, 28, 28)     // Deep red
-            PostCategory.SIKKERHETSSONE -> Color.rgb(220, 38, 38) // Red
-            PostCategory.GRENSE -> Color.rgb(21, 128, 61)         // Forest green
-            PostCategory.OBSERVASJON -> Color.rgb(126, 34, 206)   // Purple
-            PostCategory.PARKERING -> Color.rgb(29, 78, 216)      // Blue
+            PostCategory.POST -> Color.rgb(217, 119, 36)
+            PostCategory.SKUDDPLASS -> Color.rgb(185, 28, 28)
+            PostCategory.VILT_OBSERERT -> Color.rgb(217, 119, 6)
+            PostCategory.VILT_SKUTT -> Color.rgb(127, 29, 29)
+            PostCategory.ROVDYR -> Color.rgb(190, 24, 93)
+            PostCategory.SIKKERHETSSONE -> Color.rgb(220, 38, 38)
+            PostCategory.GRENSE -> Color.rgb(21, 128, 61)
+            PostCategory.OBSERVASJON -> Color.rgb(126, 34, 206)
+            PostCategory.PARKERING -> Color.rgb(29, 78, 216)
         }
 
         val letter = when (category) {
             PostCategory.POST -> "P"
             PostCategory.SKUDDPLASS -> "S"
+            PostCategory.VILT_OBSERERT -> "V"
+            PostCategory.VILT_SKUTT -> "X"
+            PostCategory.ROVDYR -> "U"
             PostCategory.SIKKERHETSSONE -> "!"
             PostCategory.GRENSE -> "G"
             PostCategory.OBSERVASJON -> "O"
             PostCategory.PARKERING -> "B"
         }
 
-        val cx = sizePx / 2f
-        val cy = sizePx / 2f
-        val radius = sizePx * 0.42f
+        val cleanLabel = label?.trim()?.take(18).orEmpty()
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val labelWidth = if (cleanLabel.isNotEmpty()) {
+            (labelPaint.measureText(cleanLabel) + 12f * density).toInt()
+        } else {
+            0
+        }
+        val labelHeight = if (cleanLabel.isNotEmpty()) (18f * density).toInt() else 0
+        val width = maxOf(circleSize, labelWidth)
+        val height = circleSize + if (labelHeight > 0) labelHeight + (3 * density).toInt() else 0
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val cx = width / 2f
+        val cy = circleSize / 2f
+        val radius = circleSize * 0.40f
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -48,24 +76,43 @@ object MarkerIconFactory {
         }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = sizePx * 0.45f
+            textSize = circleSize * 0.44f
             textAlign = Paint.Align.CENTER
             isFakeBoldText = true
         }
 
-        canvas.drawCircle(cx, cy, radius + 2.5f * density, borderPaint)
+        canvas.drawCircle(cx, cy, radius + 2f * density, borderPaint)
         canvas.drawCircle(cx, cy, radius, fillPaint)
         val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText(letter, cx, textY, textPaint)
 
+        if (cleanLabel.isNotEmpty()) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(215, 17, 24, 39)
+                style = Paint.Style.FILL
+            }
+            val top = circleSize + 2f * density
+            val rect = RectF(
+                cx - labelWidth / 2f,
+                top,
+                cx + labelWidth / 2f,
+                top + labelHeight,
+            )
+            canvas.drawRoundRect(rect, 6f * density, 6f * density, bgPaint)
+            val ly = rect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+            canvas.drawText(cleanLabel, cx, ly, labelPaint)
+        }
+
         return BitmapDrawable(context.resources, bitmap)
     }
 
-    fun createTeamMemberIcon(context: Context, name: String): Drawable {
+    fun createTeamMemberIcon(
+        context: Context,
+        name: String,
+        showLabel: Boolean = true,
+    ): Drawable {
         val density = context.resources.displayMetrics.density
-        val sizePx = (38 * density).toInt()
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        val circleSize = (36 * density).toInt()
 
         val initials = name.trim()
             .split(Regex("\\s+"))
@@ -75,9 +122,28 @@ object MarkerIconFactory {
             .joinToString("")
             .ifBlank { "J" }
 
-        val cx = sizePx / 2f
-        val cy = sizePx / 2f
-        val radius = sizePx * 0.40f
+        val cleanLabel = if (showLabel) name.trim().take(16) else ""
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val labelWidth = if (cleanLabel.isNotEmpty()) {
+            (labelPaint.measureText(cleanLabel) + 12f * density).toInt()
+        } else {
+            0
+        }
+        val labelHeight = if (cleanLabel.isNotEmpty()) (18f * density).toInt() else 0
+        val width = maxOf(circleSize, labelWidth)
+        val height = circleSize + if (labelHeight > 0) labelHeight + (3 * density).toInt() else 0
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val cx = width / 2f
+        val cy = circleSize / 2f
+        val radius = circleSize * 0.39f
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -89,7 +155,7 @@ object MarkerIconFactory {
         }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = sizePx * 0.36f
+            textSize = circleSize * 0.35f
             textAlign = Paint.Align.CENTER
             isFakeBoldText = true
         }
@@ -103,10 +169,26 @@ object MarkerIconFactory {
         val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText(initials, cx, textY, textPaint)
 
-        // Green active indicator dot at top-right
-        val dotR = sizePx * 0.13f
+        val dotR = circleSize * 0.13f
         canvas.drawCircle(cx + radius * 0.72f, cy - radius * 0.72f, dotR + 1.5f * density, borderPaint)
         canvas.drawCircle(cx + radius * 0.72f, cy - radius * 0.72f, dotR, activeDotPaint)
+
+        if (cleanLabel.isNotEmpty()) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(215, 17, 24, 39)
+                style = Paint.Style.FILL
+            }
+            val top = circleSize + 2f * density
+            val rect = RectF(
+                cx - labelWidth / 2f,
+                top,
+                cx + labelWidth / 2f,
+                top + labelHeight,
+            )
+            canvas.drawRoundRect(rect, 6f * density, 6f * density, bgPaint)
+            val ly = rect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+            canvas.drawText(cleanLabel, cx, ly, labelPaint)
+        }
 
         return BitmapDrawable(context.resources, bitmap)
     }

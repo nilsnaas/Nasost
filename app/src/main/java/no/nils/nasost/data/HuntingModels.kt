@@ -53,6 +53,9 @@ data class SearchResult(
 enum class PostCategory(val label: String) {
     POST("Jaktpost"),
     SKUDDPLASS("Skuddplass"),
+    VILT_OBSERERT("Observert vilt"),
+    VILT_SKUTT("Skutt vilt"),
+    ROVDYR("Rovdyr / ulv"),
     SIKKERHETSSONE("Sikkerhetssone"),
     GRENSE("Grensepunkt"),
     OBSERVASJON("Observasjon"),
@@ -108,4 +111,11 @@ data class TeamMemberLocation(
     val lat: Double,
     val lon: Double,
     val updatedAtMillis: Long,
+)
+
+@Serializable
+data class TeamChatMessage(
+    val sender: String,
+    val text: String,
+    val sentAtMillis: Long,
 )

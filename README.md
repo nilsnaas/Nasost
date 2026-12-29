@@ -4,18 +4,18 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 
 ## Funksjoner
 
-- **Bakgrunnskart:** Topografisk norgeskart, gråtonekart og turkart fra Kartverket (`cache.kartverket.no`), samt flyfoto/satellitt med valgfrie **stedsnavn** (`wms.stedsnavnenkel`) og **høydekoter** (`wms.topo` – `kd_hoydekurver,kd_hoydepunkt`).
+- **Bakgrunnskart:** Topografisk norgeskart, gråtonekart, turkart (`cache.kartverket.no`), **Terrengskygge (LiDAR DTM)** (`wms.hoyde-dtm` – `DTM:multiskyggerelieff`), samt flyfoto/satellitt med valgfrie **stedsnavn** (`wms.stedsnavnenkel`) og **høydekoter** (`wms.topo` – `kd_hoydekurver,kd_hoydepunkt`).
 - **Skogsbilveier & traktorveier:** Viser både offisielle skogsbilveier/traktorveier fra Geonorge (`wms.traktorveg_skogsbilveger` – `skogsbilveg,traktorveg_sti`) og **LiDAR-detekterte traktorveier** (`app/src/main/assets/nasost_traktorveier_lidar.geojson`, fungerer 100 % offline).
 - **Eiendomsgrenser (Matrikkel WMS):** Transparent overlegg fra `wms.geonorge.no/skwms1/wms.matrikkel` med brytere for eiendomsgrenser (`eiendomsgrense`), gnr/bnr-nummer (`eiendoms_id`) og grensepunkter (`grensepunkt`).
-- **NåsØst jaktterreng (Drangedal 4016):** Fremhever teigene for `4016-7/5`, `4016-7/6`, `4016-7/33` og `4016-7/34` (lagret offline i `app/src/main/assets/nasost_jaktterreng.json`) og varsler med rødt banner og vibrasjon dersom du går utenfor terrenget.
+- **NåsØst jaktterreng (Drangedal 4016):** Fremhever teigene for `4016-7/5 + +` (Nils) og `4016-7/6` (Gunnar) med egne brytere (lagret offline i `app/src/main/assets/nasost_jaktterreng.json`) og varsler med rødt banner og vibrasjon dersom du går utenfor terrenget.
 - **Live GPS & eiendomsoppslag:** Viser hvilket gnr/bnr du står på via `api.kartverket.no/eiendom/v1/punkt`, og lar deg trykke på kartet for å slå opp eiendom og teigpolygon.
 - **Søk:** Søk etter stedsnavn, adresse (`ws.geonorge.no`) eller `gnr/bnr` (f.eks. `4016 7/5` eller `7/5`).
-- **Jaktposter, skuddplass & sikkerhetssoner:**
-  - Lagre *Jaktpost* (med valgfri 90° trygg skuddsektor), *Skuddplass* (med fluktretning-pil), *Sikkerhetssone* (150 m rød sone), *Grensepunkt*, *Observasjon* og *Parkering* med egne fargekodede ikoner.
+- **Jaktposter, skuddplass, vilt & sikkerhetssoner:**
+  - Lagre *Jaktpost* (med valgfri 90° trygg skuddsektor), *Skuddplass* (med fluktretning-pil), *Observert vilt*, *Skutt vilt*, *Rovdyr / ulv*, *Sikkerhetssone* (150 m rød sone), *Grensepunkt*, *Observasjon* og *Parkering* med egne fargekodede ikoner og valgfrie navne-etiketter på kartet.
   - Eksporter og importer poster som `.json`-fil for enkel deling med jaktlaget.
-- **Avstandsmåler, avstandsringer & målestokk:** Mål avstand i meter/km og retning i grader, slå på konsentriske avstandsringer (`75 m`, `150 m`, `300 m`, `400 m`) rundt din posisjon, og se målestokk rett på kartet.
+- **Avstandsmåler, avstandsringer, eget spor & målestokk:** Mål avstand i meter/km og retning i grader, slå på konsentriske avstandsringer (`75 m`, `150 m`, `300 m`, `400 m`), se ditt eget GPS-spor i terrenget, og se målestokk rett på kartet.
 - **Vind, værmelding & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur og valgfri vitringskjegle (`350 m`) fra din posisjon. Trykk på værbrikken øverst for å åpne time-for-time værmelding (18 timer) med nedbør, vind og værtype fra `api.met.no`.
-- **Live posisjon for jaktlaget:** Valgfri posisjonsdeling med felles lagkode via `ntfy.sh`.
+- **Live posisjon & chat for jaktlaget:** Valgfri posisjonsdeling og lag-chat med felles lagkode via `ntfy.sh`, samt bryter for å slå av all live-data på kartet.
 - **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for terrengvarsel (vibrasjon), batterisparing på post og rødt skumringsfilter.
 
 ## Bygging

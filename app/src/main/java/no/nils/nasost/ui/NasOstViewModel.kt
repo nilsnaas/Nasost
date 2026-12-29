@@ -24,6 +24,7 @@ import no.nils.nasost.data.LidarTrailsLoader
 import no.nils.nasost.data.PostCategory
 import no.nils.nasost.data.PropertyInfo
 import no.nils.nasost.data.SearchResult
+import no.nils.nasost.data.TeamChatMessage
 import no.nils.nasost.data.TeamLocationSync
 import no.nils.nasost.data.TeamMemberLocation
 import no.nils.nasost.data.TerrainPolygon
@@ -44,6 +45,9 @@ data class NasOstUiState(
     val showLidarTrails: Boolean = true,
     val showScentCone: Boolean = true,
     val showDistanceRings: Boolean = false,
+    val showOwnTrack: Boolean = true,
+    val showPostLabels: Boolean = true,
+    val ownTrack: List<LatLon> = emptyList(),
     val showNilsTerrain: Boolean = true,
     val showGunnarTerrain: Boolean = true,
     val showLiveData: Boolean = true,
@@ -75,6 +79,7 @@ data class NasOstUiState(
     val teamCode: String = "nasost-jakt",
     val memberName: String = "",
     val teamMembers: List<TeamMemberLocation> = emptyList(),
+    val teamChatMessages: List<TeamChatMessage> = emptyList(),
 )
 
 class NasOstViewModel(application: Application) : AndroidViewModel(application) {
@@ -112,9 +117,11 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                     if (lat != null && lon != null && s.memberName.isNotBlank()) {
                         teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
                     }
-                    teamSync.fetchTeamLocations(s.teamCode, s.memberName)
-                        .onSuccess { members ->
-                            _uiState.update { it.copy(teamMembers = members) }
+                    teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
+                        .onSuccess { (members, chats) ->
+                            _uiState.update {
+                                it.copy(teamMembers = members, teamChatMessages = chats)
+                            }
                         }
                 }
                 delay(20_000L)
@@ -169,6 +176,23 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowDistanceRings(show: Boolean) {
         _uiState.update { it.copy(showDistanceRings = show) }
+    }
+
+    fun setShowOwnTrack(show: Boolean) {
+        _uiState.update { it.copy(showOwnTrack = show) }
+    }
+
+    fun clearOwnTrack() {
+        _uiState.update {
+            it.copy(
+                ownTrack = emptyList(),
+                statusMessage = "Ditt spor er tømt",
+            )
+        }
+    }
+
+    fun setShowPostLabels(show: Boolean) {
+        _uiState.update { it.copy(showPostLabels = show) }
     }
 
     fun setShowNilsTerrain(show: Boolean) {
@@ -243,11 +267,32 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 if (lat != null && lon != null && s.memberName.isNotBlank()) {
                     teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
                 }
-                teamSync.fetchTeamLocations(s.teamCode, s.memberName)
-                    .onSuccess { members ->
-                        _uiState.update { it.copy(teamMembers = members) }
+                teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
+                    .onSuccess { (members, chats) ->
+                        _uiState.update {
+                            it.copy(teamMembers = members, teamChatMessages = chats)
+                        }
                     }
             }
+        }
+    }
+
+    fun sendTeamChatMessage(text: String) {
+        val trimmed = text.trim()
+        val s = _uiState.value
+        if (trimmed.isBlank() || s.teamCode.isBlank()) return
+        val sender = s.memberName.ifBlank { "Jeger" }
+        viewModelScope.launch {
+            teamSync.publishChatMessage(s.teamCode, sender, trimmed)
+                .onSuccess {
+                    val localMsg = TeamChatMessage(sender, trimmed, System.currentTimeMillis())
+                    _uiState.update {
+                        it.copy(teamChatMessages = (it.teamChatMessages + localMsg).takeLast(30))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Kunne ikke sende melding: ${err.message}") }
+                }
         }
     }
 
@@ -273,11 +318,19 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        val lastTrackPt = _uiState.value.ownTrack.lastOrNull()
+        val shouldAppendTrack = lastTrackPt == null || run {
+            val res = FloatArray(1)
+            android.location.Location.distanceBetween(lastTrackPt.lat, lastTrackPt.lon, lat, lon, res)
+            res[0] >= 12f
+        }
+
         _uiState.update {
             it.copy(
                 currentGpsLat = lat,
                 currentGpsLon = lon,
                 terrainStatus = newStatus,
+                ownTrack = if (shouldAppendTrack) (it.ownTrack + LatLon(lat, lon)).takeLast(1500) else it.ownTrack,
             )
         }
         if (lookupProperty && _uiState.value.showLiveData) {

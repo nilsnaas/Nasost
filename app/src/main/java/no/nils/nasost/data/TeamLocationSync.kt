@@ -11,9 +11,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Lightweight, zero-config live team location sharing via ntfy.sh topic relay.
- * Each hunting team picks a shared team code (e.g. "nasost-elg2026") and members
- * publish/poll their latest coordinates.
+ * Lightweight, zero-config live team location and chat sharing via ntfy.sh topic relay.
  */
 class TeamLocationSync {
     private val json = Json { ignoreUnknownKeys = true }
@@ -31,7 +29,6 @@ class TeamLocationSync {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (teamCode.isBlank() || memberName.isBlank()) return@runCatching
-            val topic = URLEncoder.encode(topicName(teamCode), "UTF-8")
             val payload = json.encodeToString(
                 TeamMemberLocation(
                     name = memberName.trim(),
@@ -40,34 +37,57 @@ class TeamLocationSync {
                     updatedAtMillis = System.currentTimeMillis(),
                 ),
             )
-            val conn = (URL("https://ntfy.sh/$topic").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 6000
-                readTimeout = 6000
-                setRequestProperty("User-Agent", "NasOst-Android/1.0")
-                setRequestProperty("Title", "NasOstPos")
-            }
-            try {
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    throw IllegalStateException("Posisjonsdeling feilet (HTTP $code)")
-                }
-            } finally {
-                conn.disconnect()
-            }
+            postToTopic(teamCode, title = "NasOstPos", payload = payload)
         }
     }
 
-    suspend fun fetchTeamLocations(
+    suspend fun publishChatMessage(
+        teamCode: String,
+        senderName: String,
+        text: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (teamCode.isBlank() || senderName.isBlank() || text.isBlank()) return@runCatching
+            val payload = json.encodeToString(
+                TeamChatMessage(
+                    sender = senderName.trim(),
+                    text = text.trim(),
+                    sentAtMillis = System.currentTimeMillis(),
+                ),
+            )
+            postToTopic(teamCode, title = "NasOstChat", payload = payload)
+        }
+    }
+
+    private fun postToTopic(teamCode: String, title: String, payload: String) {
+        val topic = URLEncoder.encode(topicName(teamCode), "UTF-8")
+        val conn = (URL("https://ntfy.sh/$topic").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 6000
+            readTimeout = 6000
+            setRequestProperty("User-Agent", "NasOst-Android/1.0")
+            setRequestProperty("Title", title)
+        }
+        try {
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Team-synk feilet (HTTP $code)")
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun fetchTeamUpdates(
         teamCode: String,
         ownName: String,
-    ): Result<List<TeamMemberLocation>> = withContext(Dispatchers.IO) {
+    ): Result<Pair<List<TeamMemberLocation>, List<TeamChatMessage>>> = withContext(Dispatchers.IO) {
         runCatching {
-            if (teamCode.isBlank()) return@runCatching emptyList()
+            if (teamCode.isBlank()) return@runCatching emptyList<TeamMemberLocation>() to emptyList()
             val topic = URLEncoder.encode(topicName(teamCode), "UTF-8")
-            val conn = (URL("https://ntfy.sh/$topic/json?poll=1&since=30m").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("https://ntfy.sh/$topic/json?poll=1&since=6h").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000
@@ -75,25 +95,36 @@ class TeamLocationSync {
             }
             try {
                 val code = conn.responseCode
-                if (code !in 200..299) return@runCatching emptyList()
+                if (code !in 200..299) {
+                    return@runCatching emptyList<TeamMemberLocation>() to emptyList()
+                }
                 val lines = conn.inputStream.bufferedReader().readLines()
                 val latestByMember = linkedMapOf<String, TeamMemberLocation>()
+                val chatMessages = mutableListOf<TeamChatMessage>()
+                val thirtyMinsAgo = System.currentTimeMillis() - 30 * 60_000L
 
                 for (line in lines) {
                     if (line.isBlank()) continue
                     runCatching {
                         val event = json.parseToJsonElement(line).jsonObject
+                        val title = event["title"]?.jsonPrimitive?.content.orEmpty()
                         val msg = event["message"]?.jsonPrimitive?.content ?: return@runCatching
-                        val member = json.decodeFromString<TeamMemberLocation>(msg)
-                        if (!member.name.equals(ownName.trim(), ignoreCase = true)) {
-                            val existing = latestByMember[member.name]
-                            if (existing == null || member.updatedAtMillis > existing.updatedAtMillis) {
-                                latestByMember[member.name] = member
+                        if (title == "NasOstChat") {
+                            chatMessages.add(json.decodeFromString<TeamChatMessage>(msg))
+                        } else {
+                            val member = json.decodeFromString<TeamMemberLocation>(msg)
+                            if (member.updatedAtMillis >= thirtyMinsAgo &&
+                                !member.name.equals(ownName.trim(), ignoreCase = true)
+                            ) {
+                                val existing = latestByMember[member.name]
+                                if (existing == null || member.updatedAtMillis > existing.updatedAtMillis) {
+                                    latestByMember[member.name] = member
+                                }
                             }
                         }
                     }
                 }
-                latestByMember.values.toList()
+                latestByMember.values.toList() to chatMessages.takeLast(30)
             } finally {
                 conn.disconnect()
             }

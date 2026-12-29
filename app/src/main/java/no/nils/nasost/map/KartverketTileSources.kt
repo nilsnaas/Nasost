@@ -13,6 +13,7 @@ enum class KartverketBaseLayer(
     TOPO("kartverket_topo", "Topokart (Kartverket)", "topo"),
     GRAATONE("kartverket_graatone", "Gråtone (best for grenser)", "topograatone"),
     TURKART("kartverket_turkart", "Turkart (Kartverket)", "toporaster"),
+    TERRENGSKYGGE("kartverket_dtm", "Terrengskygge (LiDAR DTM)", "dtm"),
     FLYFOTO("esri_flyfoto", "Flyfoto / Satellitt", "flyfoto"),
 }
 
@@ -20,6 +21,49 @@ object KartverketTileSources {
     private const val WEB_MERCATOR_HALF_WORLD = 20037508.342789244
 
     fun createBaseTileSource(layer: KartverketBaseLayer): OnlineTileSourceBase {
+        if (layer == KartverketBaseLayer.TERRENGSKYGGE) {
+            return object : OnlineTileSourceBase(
+                layer.id,
+                6,
+                19,
+                256,
+                ".png",
+                arrayOf("https://wms.geonorge.no/skwms1/wms.hoyde-dtm"),
+                "© Kartverket / Høydedata",
+            ) {
+                override fun getTileURLString(pMapTileIndex: Long): String {
+                    val z = MapTileIndex.getZoom(pMapTileIndex)
+                    val x = MapTileIndex.getX(pMapTileIndex)
+                    val y = MapTileIndex.getY(pMapTileIndex)
+
+                    val mapSize = 2.0 * WEB_MERCATOR_HALF_WORLD
+                    val tileSize = mapSize / (1 shl z).toDouble()
+                    val minX = -WEB_MERCATOR_HALF_WORLD + x * tileSize
+                    val maxX = -WEB_MERCATOR_HALF_WORLD + (x + 1) * tileSize
+                    val maxY = WEB_MERCATOR_HALF_WORLD - y * tileSize
+                    val minY = WEB_MERCATOR_HALF_WORLD - (y + 1) * tileSize
+
+                    val bbox = String.format(
+                        Locale.US,
+                        "%.4f,%.4f,%.4f,%.4f",
+                        minX,
+                        minY,
+                        maxX,
+                        maxY,
+                    )
+
+                    return "https://wms.geonorge.no/skwms1/wms.hoyde-dtm" +
+                        "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap" +
+                        "&LAYERS=DTM:multiskyggerelieff" +
+                        "&STYLES=" +
+                        "&SRS=EPSG:3857" +
+                        "&BBOX=$bbox" +
+                        "&WIDTH=256&HEIGHT=256" +
+                        "&FORMAT=image/png"
+                }
+            }
+        }
+
         if (layer == KartverketBaseLayer.FLYFOTO) {
             val esriUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"
             return object : OnlineTileSourceBase(

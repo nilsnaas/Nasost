@@ -45,14 +45,18 @@ class TeamLocationSync {
         teamCode: String,
         senderName: String,
         text: String,
+        imageBase64: String? = null,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            if (teamCode.isBlank() || senderName.isBlank() || text.isBlank()) return@runCatching
+            if (teamCode.isBlank() || senderName.isBlank() || (text.isBlank() && imageBase64.isNullOrBlank())) {
+                return@runCatching
+            }
             val payload = json.encodeToString(
                 TeamChatMessage(
                     sender = senderName.trim(),
                     text = text.trim(),
                     sentAtMillis = System.currentTimeMillis(),
+                    imageBase64 = imageBase64,
                 ),
             )
             postToTopic(teamCode, title = "NasOstChat", payload = payload)

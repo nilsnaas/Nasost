@@ -301,15 +301,16 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun sendTeamChatMessage(text: String) {
+    fun sendTeamChatMessage(text: String, imageBase64: String? = null) {
         val trimmed = text.trim()
         val s = _uiState.value
-        if (trimmed.isBlank() || s.teamCode.isBlank()) return
+        if ((trimmed.isBlank() && imageBase64.isNullOrBlank()) || s.teamCode.isBlank()) return
         val sender = s.memberName.ifBlank { "Jeger" }
+        val displayText = trimmed.ifBlank { "Bilde" }
         viewModelScope.launch {
-            teamSync.publishChatMessage(s.teamCode, sender, trimmed)
+            teamSync.publishChatMessage(s.teamCode, sender, displayText, imageBase64)
                 .onSuccess {
-                    val localMsg = TeamChatMessage(sender, trimmed, System.currentTimeMillis())
+                    val localMsg = TeamChatMessage(sender, displayText, System.currentTimeMillis(), imageBase64)
                     _uiState.update {
                         it.copy(teamChatMessages = (it.teamChatMessages + localMsg).takeLast(30))
                     }

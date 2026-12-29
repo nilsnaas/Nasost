@@ -562,7 +562,12 @@
   document.getElementById('nav-team').onclick = () => {
     state.unreadChatCount = 0;
     updateChatBadge();
-    const chatsHtml = state.teamChats.slice(-6).map((c) => `<div class="list-item"><div><strong>${c.sender}</strong><br>${c.text}</div></div>`).join('');
+    const chatsHtml = state.teamChats.slice(-8).map((c) => {
+      const imgHtml = c.imageBase64
+        ? `<img src="data:image/jpeg;base64,${c.imageBase64.replace(/^data:image\/\w+;base64,/, '')}" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-top:6px;" alt="Bilde">`
+        : '';
+      return `<div class="list-item"><div style="width:100%;"><strong>${c.sender}</strong><br>${c.text}${imgHtml}</div></div>`;
+    }).join('');
     openSheet('Jaktlag – Live posisjon & chat', `
       <input id="tm-name" class="input" placeholder="Ditt navn (f.eks. Nils)" value="${state.team.name || ''}">
       <input id="tm-code" class="input" placeholder="Lagkode (f.eks. nasost-jakt)" value="${state.team.code || ''}">
@@ -574,7 +579,10 @@
         <button id="tm-clear" class="btn secondary" type="button">Ny chat / Tøm</button>
       </div>
       ${chatsHtml}
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;align-items:center;">
+        <label class="btn secondary" style="padding:10px 12px;cursor:pointer;" title="Ta bilde">
+          📷<input id="tm-photo" type="file" accept="image/*" capture="environment" style="display:none;">
+        </label>
         <input id="tm-chat" class="input" placeholder="Skriv melding til laget…">
         <button id="tm-send" class="btn">Send</button>
       </div>
@@ -603,11 +611,10 @@
         state.teamChats = [];
         document.getElementById('nav-team').click();
       };
-      b.querySelector('#tm-send').onclick = async () => {
-        const txt = b.querySelector('#tm-chat').value.trim();
+      async function sendChatPayload(txt, imageBase64) {
         const nameVal = b.querySelector('#tm-name').value.trim();
         const codeVal = b.querySelector('#tm-code').value.trim();
-        if (!txt) return;
+        if (!txt && !imageBase64) return;
         if (!codeVal) {
           alert('Skriv inn en lagkode først.');
           return;
@@ -620,7 +627,12 @@
         localStorage.setItem(STORAGE_TEAM, JSON.stringify(state.team));
 
         const topic = 'nasost_jakt_' + codeVal.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        const msgObj = { sender: state.team.name, text: txt, sentAtMillis: Date.now() };
+        const msgObj = {
+          sender: state.team.name,
+          text: txt || 'Bilde',
+          sentAtMillis: Date.now(),
+          imageBase64: imageBase64 || null,
+        };
         try {
           const resp = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
             method: 'POST',
@@ -635,6 +647,30 @@
         } catch (err) {
           alert('Kunne ikke sende melding: ' + err.message);
         }
+      }
+
+      b.querySelector('#tm-send').onclick = () => sendChatPayload(b.querySelector('#tm-chat').value.trim(), null);
+
+      b.querySelector('#tm-photo').onchange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 800;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+            const base64 = dataUrl.split(',')[1];
+            sendChatPayload(b.querySelector('#tm-chat').value.trim(), base64);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
       };
     });
   };

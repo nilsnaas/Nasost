@@ -4,7 +4,15 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import java.io.ByteArrayOutputStream
+import java.io.File
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -48,6 +56,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -1986,15 +1995,32 @@ private fun HuntingPostsSheetContent(
 private fun TeamSyncSheetContent(
     state: NasOstUiState,
     onApply: (enabled: Boolean, teamCode: String, memberName: String) -> Unit,
-    onSendChat: (String) -> Unit,
+    onSendChat: (String, String?) -> Unit,
     onClearChat: () -> Unit,
     onJumpToMember: (Double, Double) -> Unit,
 ) {
+    val context = LocalContext.current
     var enabled by remember { mutableStateOf(state.teamSyncEnabled) }
     var teamCode by remember { mutableStateOf(state.teamCode) }
     var memberName by remember { mutableStateOf(state.memberName) }
     var chatInput by remember { mutableStateOf("") }
     val chatTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+    val cameraFile = remember { File(context.cacheDir, "nasost_chat_photo.jpg") }
+    val cameraUri = remember {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cameraFile)
+    }
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { success ->
+        if (success && cameraFile.exists()) {
+            val encoded = encodeCompressedJpegBase64(cameraFile)
+            if (encoded != null) {
+                onSendChat(chatInput, encoded)
+                chatInput = ""
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -2095,6 +2121,19 @@ private fun TeamSyncSheetContent(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(msg.text, style = MaterialTheme.typography.bodyMedium)
+                                val bmp = remember(msg.imageBase64) { decodeBase64Bitmap(msg.imageBase64) }
+                                if (bmp != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Bilde fra ${msg.sender}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(180.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                    )
+                                }
                             }
                         }
                     }
@@ -2105,6 +2144,9 @@ private fun TeamSyncSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                IconButton(onClick = { takePictureLauncher.launch(cameraUri) }) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = "Ta bilde og send")
+                }
                 OutlinedTextField(
                     value = chatInput,
                     onValueChange = { chatInput = it },
@@ -2115,7 +2157,7 @@ private fun TeamSyncSheetContent(
                 Button(
                     enabled = chatInput.isNotBlank(),
                     onClick = {
-                        onSendChat(chatInput)
+                        onSendChat(chatInput, null)
                         chatInput = ""
                     },
                 ) {
@@ -2403,6 +2445,36 @@ private fun bearingDegrees(a: LatLon, b: LatLon): Double {
     val y = sin(dLon) * cos(lat2)
     val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
     return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
+}
+
+private fun encodeCompressedJpegBase64(file: File): String? {
+    return runCatching {
+        val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val maxDim = 800f
+        val scale = minOf(1f, maxDim / maxOf(raw.width, raw.height).toFloat())
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * scale).toInt().coerceAtLeast(1),
+                (raw.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            raw
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 65, out)
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
+}
+
+private fun decodeBase64Bitmap(b64: String?): Bitmap? {
+    if (b64.isNullOrBlank()) return null
+    return runCatching {
+        val clean = b64.substringAfter("base64,", b64)
+        val bytes = Base64.decode(clean, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
 }
 
 private fun cardinalFromDeg(deg: Double): String {

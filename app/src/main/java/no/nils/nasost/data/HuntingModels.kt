@@ -118,4 +118,5 @@ data class TeamChatMessage(
     val sender: String,
     val text: String,
     val sentAtMillis: Long,
+    val imageBase64: String? = null,
 )

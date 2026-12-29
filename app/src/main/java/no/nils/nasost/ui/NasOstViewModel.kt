@@ -19,6 +19,8 @@ import no.nils.nasost.data.HuntingRepository
 import no.nils.nasost.data.HuntingTerrain
 import no.nils.nasost.data.KartverketApi
 import no.nils.nasost.data.LatLon
+import no.nils.nasost.data.LidarTrail
+import no.nils.nasost.data.LidarTrailsLoader
 import no.nils.nasost.data.PostCategory
 import no.nils.nasost.data.PropertyInfo
 import no.nils.nasost.data.SearchResult
@@ -39,6 +41,7 @@ data class NasOstUiState(
     val showPlaceNamesOnFlyfoto: Boolean = true,
     val showContoursOnFlyfoto: Boolean = true,
     val showForestRoads: Boolean = true,
+    val showLidarTrails: Boolean = true,
     val showScentCone: Boolean = true,
     val showDistanceRings: Boolean = false,
     val showHuntingTerrain: Boolean = true,
@@ -46,6 +49,7 @@ data class NasOstUiState(
     val batterySaverOnPost: Boolean = false,
     val twilightMode: Boolean = false,
     val terrainPolygons: List<TerrainPolygon> = emptyList(),
+    val lidarTrails: List<LidarTrail> = emptyList(),
     val terrainCenter: LatLon = LatLon(59.150, 9.040),
     val terrainStatus: TerrainStatus = TerrainStatus.Unknown,
     val followGps: Boolean = true,
@@ -77,6 +81,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     private val teamSync = TeamLocationSync()
     private val repository = HuntingRepository(application)
     private val terrain = HuntingTerrain.loadFromAssets(application)
+    private val lidarTrails = LidarTrailsLoader.loadFromAssets(application)
 
     private var lastOutOfBoundsVibrationMs = 0L
 
@@ -84,6 +89,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         NasOstUiState(
             huntingPosts = repository.loadPosts(),
             terrainPolygons = terrain.polygons,
+            lidarTrails = lidarTrails,
             terrainCenter = terrain.center,
         ),
     )
@@ -149,6 +155,10 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setShowForestRoads(show: Boolean) {
         _uiState.update { it.copy(showForestRoads = show) }
+    }
+
+    fun setShowLidarTrails(show: Boolean) {
+        _uiState.update { it.copy(showLidarTrails = show) }
     }
 
     fun setShowScentCone(show: Boolean) {

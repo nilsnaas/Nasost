@@ -245,6 +245,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var contoursOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var forestRoadsOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var terrainPolygonsRef by remember { mutableStateOf<List<Polygon>>(emptyList()) }
+    var lidarTrailsRef by remember { mutableStateOf<List<Polyline>>(emptyList()) }
     var selectedPolygonRef by remember { mutableStateOf<Polygon?>(null) }
     var postOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
     var teamMarkersRef by remember { mutableStateOf<List<Marker>>(emptyList()) }
@@ -378,6 +379,35 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 map.overlays.add((insertIndex + idx).coerceAtMost(map.overlays.size), p)
             }
             terrainPolygonsRef = polys
+        }
+        map.invalidate()
+    }
+
+    // Render offline LiDAR-detected tractor trails (nasost_traktorveier_lidar.geojson)
+    LaunchedEffect(state.lidarTrails, state.showLidarTrails, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        lidarTrailsRef.forEach { map.overlays.remove(it) }
+        lidarTrailsRef = emptyList()
+
+        if (state.showLidarTrails && state.lidarTrails.isNotEmpty()) {
+            val lines = state.lidarTrails.map { trail ->
+                val isHigh = trail.confidence.equals("høy", ignoreCase = true)
+                Polyline(map).apply {
+                    setPoints(trail.points.map { it.toGeoPoint() })
+                    outlinePaint.color = if (isHigh) {
+                        AndroidColor.rgb(250, 204, 21)
+                    } else {
+                        AndroidColor.argb(190, 245, 158, 11)
+                    }
+                    outlinePaint.strokeWidth = if (isHigh) 5.5f else 4f
+                    title = "LiDAR-traktorvei (${trail.confidence}) • ${trail.lengthMeters.toInt()} m"
+                    snippet = listOf(trail.signature, trail.teiger)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • ")
+                }
+            }
+            lines.forEach { map.overlays.add(it) }
+            lidarTrailsRef = lines
         }
         map.invalidate()
     }
@@ -948,6 +978,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onTogglePlaceNamesOnFlyfoto = viewModel::setShowPlaceNamesOnFlyfoto,
                 onToggleContoursOnFlyfoto = viewModel::setShowContoursOnFlyfoto,
                 onToggleForestRoads = viewModel::setShowForestRoads,
+                onToggleLidarTrails = viewModel::setShowLidarTrails,
                 onToggleScentCone = viewModel::setShowScentCone,
                 onToggleDistanceRings = viewModel::setShowDistanceRings,
                 onCenterOnTerrain = {
@@ -1547,6 +1578,7 @@ private fun LayersSheetContent(
     onTogglePlaceNamesOnFlyfoto: (Boolean) -> Unit,
     onToggleContoursOnFlyfoto: (Boolean) -> Unit,
     onToggleForestRoads: (Boolean) -> Unit,
+    onToggleLidarTrails: (Boolean) -> Unit,
     onToggleScentCone: (Boolean) -> Unit,
     onToggleDistanceRings: (Boolean) -> Unit,
     onCenterOnTerrain: () -> Unit,
@@ -1596,6 +1628,7 @@ private fun LayersSheetContent(
         LayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
         LayerToggleRow("Høydekoter på flyfoto", state.showContoursOnFlyfoto, onToggleContoursOnFlyfoto)
         LayerToggleRow("Skogsbilveier og traktorveier", state.showForestRoads, onToggleForestRoads)
+        LayerToggleRow("LiDAR-traktorveier (offline)", state.showLidarTrails, onToggleLidarTrails)
         LayerToggleRow("Vitringskjegle (vind/lukt)", state.showScentCone, onToggleScentCone)
         LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
 

@@ -12,4 +12,5 @@
 *.keystore
 /keystore/
 /keystore.properties
+/.lidar_analysis/
 !debug.keystore

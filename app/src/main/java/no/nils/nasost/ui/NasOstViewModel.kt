@@ -1,0 +1,427 @@
+package no.nils.nasost.ui
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import no.nils.nasost.data.HuntingPost
+import no.nils.nasost.data.HuntingRepository
+import no.nils.nasost.data.HuntingTerrain
+import no.nils.nasost.data.KartverketApi
+import no.nils.nasost.data.LatLon
+import no.nils.nasost.data.PostCategory
+import no.nils.nasost.data.PropertyInfo
+import no.nils.nasost.data.SearchResult
+import no.nils.nasost.data.TeamLocationSync
+import no.nils.nasost.data.TeamMemberLocation
+import no.nils.nasost.data.TerrainPolygon
+import no.nils.nasost.data.TerrainStatus
+import no.nils.nasost.data.WeatherApi
+import no.nils.nasost.data.WindInfo
+import no.nils.nasost.map.KartverketBaseLayer
+import java.io.File
+
+data class NasOstUiState(
+    val baseLayer: KartverketBaseLayer = KartverketBaseLayer.TOPO,
+    val showBoundaries: Boolean = true,
+    val showPropertyIds: Boolean = true,
+    val showBoundaryPoints: Boolean = false,
+    val showHuntingTerrain: Boolean = true,
+    val outOfBoundsAlertEnabled: Boolean = true,
+    val batterySaverOnPost: Boolean = false,
+    val twilightMode: Boolean = false,
+    val terrainPolygons: List<TerrainPolygon> = emptyList(),
+    val terrainCenter: LatLon = LatLon(59.150, 9.040),
+    val terrainStatus: TerrainStatus = TerrainStatus.Unknown,
+    val followGps: Boolean = true,
+    val currentGpsLat: Double? = null,
+    val currentGpsLon: Double? = null,
+    val currentProperty: PropertyInfo? = null,
+    val selectedProperty: PropertyInfo? = null,
+    val isLookingUpProperty: Boolean = false,
+    val statusMessage: String? = null,
+    val searchResults: List<SearchResult> = emptyList(),
+    val isSearching: Boolean = false,
+    val huntingPosts: List<HuntingPost> = emptyList(),
+    val lastKnownKommunenummer: String = "4016",
+    // Measure tool
+    val isMeasuring: Boolean = false,
+    val measurePoints: List<LatLon> = emptyList(),
+    // Weather / Wind
+    val windInfo: WindInfo? = null,
+    // Team location sharing
+    val teamSyncEnabled: Boolean = false,
+    val teamCode: String = "nasost-jakt",
+    val memberName: String = "",
+    val teamMembers: List<TeamMemberLocation> = emptyList(),
+)
+
+class NasOstViewModel(application: Application) : AndroidViewModel(application) {
+    private val api = KartverketApi()
+    private val weatherApi = WeatherApi()
+    private val teamSync = TeamLocationSync()
+    private val repository = HuntingRepository(application)
+    private val terrain = HuntingTerrain.loadFromAssets(application)
+
+    private var lastOutOfBoundsVibrationMs = 0L
+
+    private val _uiState = MutableStateFlow(
+        NasOstUiState(
+            huntingPosts = repository.loadPosts(),
+            terrainPolygons = terrain.polygons,
+            terrainCenter = terrain.center,
+        ),
+    )
+    val uiState: StateFlow<NasOstUiState> = _uiState.asStateFlow()
+
+    init {
+        refreshWind(terrain.center.lat, terrain.center.lon)
+        startTeamSyncLoop()
+    }
+
+    private fun startTeamSyncLoop() {
+        viewModelScope.launch {
+            while (true) {
+                val s = _uiState.value
+                if (s.teamSyncEnabled && s.teamCode.isNotBlank()) {
+                    val lat = s.currentGpsLat
+                    val lon = s.currentGpsLon
+                    if (lat != null && lon != null && s.memberName.isNotBlank()) {
+                        teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
+                    }
+                    teamSync.fetchTeamLocations(s.teamCode, s.memberName)
+                        .onSuccess { members ->
+                            _uiState.update { it.copy(teamMembers = members) }
+                        }
+                }
+                delay(20_000L)
+            }
+        }
+    }
+
+    fun refreshWind(lat: Double, lon: Double) {
+        viewModelScope.launch {
+            weatherApi.fetchWind(lat, lon)
+                .onSuccess { wind ->
+                    _uiState.update { it.copy(windInfo = wind) }
+                }
+        }
+    }
+
+    fun setBaseLayer(layer: KartverketBaseLayer) {
+        _uiState.update { it.copy(baseLayer = layer) }
+    }
+
+    fun setShowBoundaries(show: Boolean) {
+        _uiState.update { it.copy(showBoundaries = show) }
+    }
+
+    fun setShowPropertyIds(show: Boolean) {
+        _uiState.update { it.copy(showPropertyIds = show) }
+    }
+
+    fun setShowBoundaryPoints(show: Boolean) {
+        _uiState.update { it.copy(showBoundaryPoints = show) }
+    }
+
+    fun setShowHuntingTerrain(show: Boolean) {
+        _uiState.update { it.copy(showHuntingTerrain = show) }
+    }
+
+    fun setOutOfBoundsAlertEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(outOfBoundsAlertEnabled = enabled) }
+    }
+
+    fun setBatterySaverOnPost(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                batterySaverOnPost = enabled,
+                statusMessage = if (enabled) {
+                    "Batterisparing på post aktivert (sjeldnere GPS)"
+                } else {
+                    "Normal GPS-sporing aktivert"
+                },
+            )
+        }
+    }
+
+    fun setTwilightMode(enabled: Boolean) {
+        _uiState.update { it.copy(twilightMode = enabled) }
+    }
+
+    fun setFollowGps(follow: Boolean) {
+        _uiState.update { it.copy(followGps = follow) }
+    }
+
+    fun toggleMeasureMode() {
+        _uiState.update {
+            val next = !it.isMeasuring
+            it.copy(
+                isMeasuring = next,
+                measurePoints = if (next) it.measurePoints else emptyList(),
+            )
+        }
+    }
+
+    fun addMeasurePoint(lat: Double, lon: Double) {
+        _uiState.update { it.copy(measurePoints = it.measurePoints + LatLon(lat, lon)) }
+    }
+
+    fun clearMeasurePoints() {
+        _uiState.update { it.copy(measurePoints = emptyList()) }
+    }
+
+    fun configureTeamSync(enabled: Boolean, teamCode: String, memberName: String) {
+        _uiState.update {
+            it.copy(
+                teamSyncEnabled = enabled,
+                teamCode = teamCode.trim(),
+                memberName = memberName.trim(),
+                teamMembers = if (enabled) it.teamMembers else emptyList(),
+            )
+        }
+        if (enabled && teamCode.isNotBlank()) {
+            viewModelScope.launch {
+                val s = _uiState.value
+                val lat = s.currentGpsLat
+                val lon = s.currentGpsLon
+                if (lat != null && lon != null && s.memberName.isNotBlank()) {
+                    teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
+                }
+                teamSync.fetchTeamLocations(s.teamCode, s.memberName)
+                    .onSuccess { members ->
+                        _uiState.update { it.copy(teamMembers = members) }
+                    }
+            }
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun clearSelectedProperty() {
+        _uiState.update { it.copy(selectedProperty = null) }
+    }
+
+    fun updateGpsLocation(lat: Double, lon: Double, lookupProperty: Boolean = false) {
+        val previousStatus = _uiState.value.terrainStatus
+        val newStatus = terrain.evaluatePosition(lat, lon)
+
+        if (_uiState.value.outOfBoundsAlertEnabled && newStatus is TerrainStatus.Outside) {
+            val now = System.currentTimeMillis()
+            val crossedBoundary = previousStatus is TerrainStatus.Inside
+            val repeatElapsed = now - lastOutOfBoundsVibrationMs > 30_000L
+            if (crossedBoundary || repeatElapsed) {
+                lastOutOfBoundsVibrationMs = now
+                triggerWarningVibration()
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                currentGpsLat = lat,
+                currentGpsLon = lon,
+                terrainStatus = newStatus,
+            )
+        }
+        if (lookupProperty) {
+            lookupCurrentGpsProperty(lat, lon)
+            refreshWind(lat, lon)
+        }
+    }
+
+    private fun triggerWarningVibration() {
+        val app = getApplication<Application>()
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
+
+        val pattern = longArrayOf(0, 280, 140, 280, 140, 400)
+        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+    }
+
+    fun lookupCurrentGpsProperty(lat: Double, lon: Double) {
+        viewModelScope.launch {
+            api.lookupPropertyAtPoint(lat, lon)
+                .onSuccess { info ->
+                    if (info != null) {
+                        _uiState.update {
+                            it.copy(
+                                currentProperty = info,
+                                lastKnownKommunenummer = info.kommunenummer.ifBlank { it.lastKnownKommunenummer },
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    fun lookupPropertyAtTap(lat: Double, lon: Double) {
+        _uiState.update { it.copy(isLookingUpProperty = true) }
+        viewModelScope.launch {
+            api.lookupPropertyAtPoint(lat, lon)
+                .onSuccess { info ->
+                    _uiState.update {
+                        it.copy(
+                            isLookingUpProperty = false,
+                            selectedProperty = info,
+                            lastKnownKommunenummer = info?.kommunenummer?.ifBlank { it.lastKnownKommunenummer }
+                                ?: it.lastKnownKommunenummer,
+                            statusMessage = if (info == null) "Fant ingen eiendom på dette punktet" else null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLookingUpProperty = false,
+                            statusMessage = "Kunne ikke hente eiendom (sjekk dekning): ${err.message}",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun search(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            _uiState.update { it.copy(searchResults = emptyList()) }
+            return
+        }
+
+        _uiState.update { it.copy(isSearching = true) }
+        viewModelScope.launch {
+            val fullPattern = Regex("""^(\d{4})\s+(\d+)/(\d+)$""")
+            val shortPattern = Regex("""^(\d+)/(\d+)$""")
+
+            val fullMatch = fullPattern.matchEntire(trimmed)
+            val shortMatch = shortPattern.matchEntire(trimmed)
+
+            val result = when {
+                fullMatch != null -> {
+                    val knr = fullMatch.groupValues[1]
+                    val gnr = fullMatch.groupValues[2].toInt()
+                    val bnr = fullMatch.groupValues[3].toInt()
+                    api.searchByGnrBnr(knr, gnr, bnr)
+                }
+                shortMatch != null -> {
+                    val knr = _uiState.value.lastKnownKommunenummer
+                    if (knr.isBlank()) {
+                        Result.failure(
+                            IllegalStateException("Skriv inn 4-sifret kommunenummer først, f.eks. 4016 $trimmed"),
+                        )
+                    } else {
+                        val gnr = shortMatch.groupValues[1].toInt()
+                        val bnr = shortMatch.groupValues[2].toInt()
+                        api.searchByGnrBnr(knr, gnr, bnr)
+                    }
+                }
+                else -> api.searchPlacesAndAddresses(trimmed)
+            }
+
+            result
+                .onSuccess { list ->
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            searchResults = list,
+                            statusMessage = if (list.isEmpty()) "Ingen treff for «$trimmed»" else null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            searchResults = emptyList(),
+                            statusMessage = err.message ?: "Søk feilet",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectSearchResult(result: SearchResult) {
+        _uiState.update {
+            it.copy(
+                selectedProperty = result.propertyInfo ?: it.selectedProperty,
+                followGps = false,
+                searchResults = emptyList(),
+            )
+        }
+    }
+
+    fun addHuntingPost(
+        name: String,
+        note: String,
+        category: PostCategory,
+        lat: Double,
+        lon: Double,
+        propertyLabel: String,
+        flightBearingDeg: Float? = null,
+        safeSectorCenterDeg: Float? = null,
+        safetyRadiusMeters: Int = 150,
+    ) {
+        val post = HuntingPost(
+            name = name.trim().ifBlank { category.label },
+            note = note.trim(),
+            category = category,
+            lat = lat,
+            lon = lon,
+            propertyLabel = propertyLabel,
+            flightBearingDeg = flightBearingDeg,
+            safeSectorCenterDeg = safeSectorCenterDeg,
+            safetyRadiusMeters = safetyRadiusMeters,
+        )
+        val updated = listOf(post) + _uiState.value.huntingPosts
+        repository.savePosts(updated)
+        _uiState.update {
+            it.copy(
+                huntingPosts = updated,
+                statusMessage = "Lagret «${post.name}»",
+            )
+        }
+    }
+
+    fun deleteHuntingPost(id: String) {
+        val updated = _uiState.value.huntingPosts.filterNot { it.id == id }
+        repository.savePosts(updated)
+        _uiState.update { it.copy(huntingPosts = updated) }
+    }
+
+    fun exportPostsFile(): File = repository.exportPostsToCacheFile(_uiState.value.huntingPosts)
+
+    fun importPostsFromJson(rawJson: String) {
+        repository.parseImportedPosts(rawJson)
+            .onSuccess { imported ->
+                val existingIds = _uiState.value.huntingPosts.map { it.id }.toSet()
+                val newItems = imported.filterNot { it.id in existingIds }
+                val merged = newItems + _uiState.value.huntingPosts
+                repository.savePosts(merged)
+                _uiState.update {
+                    it.copy(
+                        huntingPosts = merged,
+                        statusMessage = "Importerte ${newItems.size} nye poster",
+                    )
+                }
+            }
+            .onFailure {
+                _uiState.update { it.copy(statusMessage = "Kunne ikke lese postfilen (ugyldig format)") }
+            }
+    }
+}

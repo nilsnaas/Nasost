@@ -1,0 +1,1766 @@
+package no.nils.nasost.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import no.nils.nasost.data.HuntingPost
+import no.nils.nasost.data.LatLon
+import no.nils.nasost.data.PostCategory
+import no.nils.nasost.data.PropertyInfo
+import no.nils.nasost.data.TerrainStatus
+import no.nils.nasost.data.WindInfo
+import no.nils.nasost.map.KartverketBaseLayer
+import no.nils.nasost.map.KartverketTileSources
+import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.MapTileProviderBasic
+import org.osmdroid.tileprovider.cachemanager.CacheManager
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.views.overlay.Polygon
+import org.osmdroid.views.overlay.Polyline
+import org.osmdroid.views.overlay.TilesOverlay
+import org.osmdroid.views.overlay.compass.CompassOverlay
+import org.osmdroid.views.overlay.compass.InternalCompassOrientationProvider
+import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
+import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NasOstMapScreen(viewModel: NasOstViewModel) {
+    val context = LocalContext.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    }
+
+    val importPostsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()?.let { text ->
+                viewModel.importPostsFromJson(text)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        Configuration.getInstance().apply {
+            userAgentValue = "NasOst-Android/1.0"
+        }
+        if (!hasLocationPermission) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    // Track GPS location updates (respects batterySaverOnPost)
+    DisposableEffect(hasLocationPermission, state.batterySaverOnPost) {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        var lastLookupTime = 0L
+        val minTimeMs = if (state.batterySaverOnPost) 25_000L else 4_000L
+        val minDistM = if (state.batterySaverOnPost) 25f else 10f
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                val now = System.currentTimeMillis()
+                val shouldLookup = now - lastLookupTime > 15_000L
+                if (shouldLookup) lastLookupTime = now
+                viewModel.updateGpsLocation(
+                    lat = location.latitude,
+                    lon = location.longitude,
+                    lookupProperty = shouldLookup,
+                )
+            }
+        }
+        if (hasLocationPermission) {
+            runCatching {
+                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            }.getOrNull()?.let { loc ->
+                viewModel.updateGpsLocation(loc.latitude, loc.longitude, lookupProperty = true)
+            }
+            runCatching {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, minTimeMs, minDistM, listener)
+            }
+            runCatching {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, minTimeMs * 2, minDistM * 2, listener)
+            }
+        }
+        onDispose {
+            runCatching { lm.removeUpdates(listener) }
+        }
+    }
+
+    var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+    var myLocationOverlayRef by remember { mutableStateOf<MyLocationNewOverlay?>(null) }
+    var wmsOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
+    var terrainPolygonsRef by remember { mutableStateOf<List<Polygon>>(emptyList()) }
+    var selectedPolygonRef by remember { mutableStateOf<Polygon?>(null) }
+    var postOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
+    var teamMarkersRef by remember { mutableStateOf<List<Marker>>(emptyList()) }
+    var measureOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
+
+    var showLayersSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var showSearchSheet by remember { mutableStateOf(false) }
+    var showPostsSheet by remember { mutableStateOf(false) }
+    var showTeamSheet by remember { mutableStateOf(false) }
+    var pendingPostLocation by remember { mutableStateOf<Pair<GeoPoint, String>?>(null) }
+    var showOfflineDialog by remember { mutableStateOf(false) }
+
+    // Update base tile source when layer changes
+    LaunchedEffect(state.baseLayer, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        map.setTileSource(KartverketTileSources.createBaseTileSource(state.baseLayer))
+        map.invalidate()
+    }
+
+    // Update transparent Kartverket Matrikkel WMS overlay
+    LaunchedEffect(
+        state.showBoundaries,
+        state.showPropertyIds,
+        state.showBoundaryPoints,
+        mapViewRef,
+    ) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        wmsOverlayRef?.let { map.overlays.remove(it) }
+        wmsOverlayRef = null
+
+        if (state.showBoundaries || state.showPropertyIds || state.showBoundaryPoints) {
+            val wmsSource = KartverketTileSources.createMatrikkelWmsTileSource(
+                showBoundaries = state.showBoundaries,
+                showPropertyIds = state.showPropertyIds,
+                showBoundaryPoints = state.showBoundaryPoints,
+            )
+            val tileProvider = MapTileProviderBasic(context, wmsSource)
+            val overlay = TilesOverlay(tileProvider, context).apply {
+                loadingBackgroundColor = AndroidColor.TRANSPARENT
+                loadingLineColor = AndroidColor.TRANSPARENT
+            }
+            map.overlays.add(0, overlay)
+            wmsOverlayRef = overlay
+        }
+        map.invalidate()
+    }
+
+    // Highlight NåsØst hunting terrain (Drangedal 4016: 7/5, 7/6, 7/33, 7/34)
+    LaunchedEffect(state.terrainPolygons, state.showHuntingTerrain, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        terrainPolygonsRef.forEach { map.overlays.remove(it) }
+        terrainPolygonsRef = emptyList()
+
+        if (state.showHuntingTerrain && state.terrainPolygons.isNotEmpty()) {
+            val polys = state.terrainPolygons.map { terrainPoly ->
+                Polygon(map).apply {
+                    points = terrainPoly.outerRing.map { it.toGeoPoint() }
+                    if (terrainPoly.holes.isNotEmpty()) {
+                        holes = terrainPoly.holes.map { hole -> hole.map { it.toGeoPoint() } }
+                    }
+                    title = "NåsØst jaktterreng (${terrainPoly.matrikkelnummer})"
+                    fillPaint.color = AndroidColor.argb(60, 34, 197, 94)
+                    outlinePaint.color = AndroidColor.rgb(21, 128, 61)
+                    outlinePaint.strokeWidth = 6f
+                }
+            }
+            val insertIndex = if (wmsOverlayRef != null) 1 else 0
+            polys.forEachIndexed { idx, p ->
+                map.overlays.add((insertIndex + idx).coerceAtMost(map.overlays.size), p)
+            }
+            terrainPolygonsRef = polys
+        }
+        map.invalidate()
+    }
+
+    // Highlight selected property polygon
+    LaunchedEffect(state.selectedProperty, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        selectedPolygonRef?.let { map.overlays.remove(it) }
+        selectedPolygonRef = null
+
+        val polyPoints = state.selectedProperty?.polygonPoints.orEmpty()
+        if (polyPoints.isNotEmpty()) {
+            val polygon = Polygon(map).apply {
+                points = polyPoints.map { it.toGeoPoint() }
+                fillPaint.color = AndroidColor.argb(45, 217, 119, 36)
+                outlinePaint.color = AndroidColor.rgb(217, 119, 36)
+                outlinePaint.strokeWidth = 6f
+            }
+            map.overlays.add(polygon)
+            selectedPolygonRef = polygon
+        }
+        map.invalidate()
+    }
+
+    // Render hunting posts, safety circles, shooting sectors, and Skuddplass flight arrows
+    LaunchedEffect(state.huntingPosts, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        postOverlaysRef.forEach { map.overlays.remove(it) }
+        val newOverlays = mutableListOf<Overlay>()
+
+        for (post in state.huntingPosts) {
+            val center = GeoPoint(post.lat, post.lon)
+
+            // Safety zone 150m circle
+            if (post.category == PostCategory.SIKKERHETSSONE) {
+                val circle = Polygon(map).apply {
+                    points = Polygon.pointsAsCircle(center, post.safetyRadiusMeters.toDouble())
+                    fillPaint.color = AndroidColor.argb(55, 220, 38, 38)
+                    outlinePaint.color = AndroidColor.rgb(185, 28, 28)
+                    outlinePaint.strokeWidth = 4f
+                    title = "Sikkerhetssone: ${post.name} (${post.safetyRadiusMeters} m)"
+                }
+                newOverlays.add(circle)
+            }
+
+            // Safe shooting sector wedge for hunting posts
+            val sectorCenter = post.safeSectorCenterDeg
+            if (post.category == PostCategory.POST && sectorCenter != null) {
+                val wedgePoints = createSectorPoints(
+                    center = center,
+                    centerBearingDeg = sectorCenter,
+                    widthDeg = post.safeSectorWidthDeg,
+                    radiusMeters = 180.0,
+                )
+                val wedge = Polygon(map).apply {
+                    points = wedgePoints
+                    fillPaint.color = AndroidColor.argb(55, 22, 163, 74)
+                    outlinePaint.color = AndroidColor.rgb(21, 128, 61)
+                    outlinePaint.strokeWidth = 3f
+                }
+                newOverlays.add(wedge)
+            }
+
+            // Flight direction arrow for Skuddplass
+            val flightBearing = post.flightBearingDeg
+            if (post.category == PostCategory.SKUDDPLASS && flightBearing != null) {
+                val tip = offsetPoint(center, flightBearing.toDouble(), 160.0)
+                val leftWing = offsetPoint(tip, (flightBearing + 150.0) % 360.0, 28.0)
+                val rightWing = offsetPoint(tip, (flightBearing + 210.0) % 360.0, 28.0)
+                val arrow = Polyline(map).apply {
+                    setPoints(listOf(center, tip, leftWing, tip, rightWing))
+                    outlinePaint.color = AndroidColor.rgb(220, 38, 38)
+                    outlinePaint.strokeWidth = 7f
+                }
+                newOverlays.add(arrow)
+            }
+
+            val marker = Marker(map).apply {
+                position = center
+                title = "${post.category.label}: ${post.name}"
+                snippet = listOf(post.propertyLabel, post.note)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+            newOverlays.add(marker)
+        }
+
+        newOverlays.forEach { map.overlays.add(it) }
+        postOverlaysRef = newOverlays
+        map.invalidate()
+    }
+
+    // Render live team member locations
+    LaunchedEffect(state.teamMembers, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        teamMarkersRef.forEach { map.overlays.remove(it) }
+        val now = System.currentTimeMillis()
+        val markers = state.teamMembers.map { member ->
+            val minsAgo = ((now - member.updatedAtMillis) / 60_000L).coerceAtLeast(0)
+            Marker(map).apply {
+                position = GeoPoint(member.lat, member.lon)
+                title = "Jeger: ${member.name}"
+                snippet = if (minsAgo == 0L) "Oppdatert nå" else "$minsAgo min siden"
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
+        }
+        markers.forEach { map.overlays.add(it) }
+        teamMarkersRef = markers
+        map.invalidate()
+    }
+
+    // Render distance measurement polyline & points
+    LaunchedEffect(state.measurePoints, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        measureOverlaysRef.forEach { map.overlays.remove(it) }
+        val overlays = mutableListOf<Overlay>()
+
+        if (state.measurePoints.isNotEmpty()) {
+            if (state.measurePoints.size >= 2) {
+                val line = Polyline(map).apply {
+                    setPoints(state.measurePoints.map { it.toGeoPoint() })
+                    outlinePaint.color = AndroidColor.rgb(217, 119, 36)
+                    outlinePaint.strokeWidth = 7f
+                }
+                overlays.add(line)
+            }
+            state.measurePoints.forEachIndexed { idx, pt ->
+                val m = Marker(map).apply {
+                    position = pt.toGeoPoint()
+                    title = "Punkt ${idx + 1}"
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                }
+                overlays.add(m)
+            }
+        }
+        overlays.forEach { map.overlays.add(it) }
+        measureOverlaysRef = overlays
+        map.invalidate()
+    }
+
+    // Toggle GPS follow mode
+    LaunchedEffect(state.followGps, myLocationOverlayRef) {
+        val overlay = myLocationOverlayRef ?: return@LaunchedEffect
+        if (state.followGps) {
+            overlay.enableFollowLocation()
+        } else {
+            overlay.disableFollowLocation()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                MapView(ctx).apply {
+                    setMultiTouchControls(true)
+                    isTilesScaledToDpi = true
+                    minZoomLevel = 4.0
+                    maxZoomLevel = 19.5
+                    setTileSource(KartverketTileSources.createBaseTileSource(state.baseLayer))
+
+                    controller.setZoom(14.0)
+                    controller.setCenter(state.terrainCenter.toGeoPoint())
+
+                    val eventsOverlay = MapEventsOverlay(
+                        object : MapEventsReceiver {
+                            override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+                                if (state.isMeasuring) {
+                                    viewModel.addMeasurePoint(p.latitude, p.longitude)
+                                } else {
+                                    viewModel.lookupPropertyAtTap(p.latitude, p.longitude)
+                                }
+                                return true
+                            }
+
+                            override fun longPressHelper(p: GeoPoint): Boolean {
+                                val propLabel = state.selectedProperty?.shortLabel
+                                    ?: state.currentProperty?.shortLabel
+                                    ?: ""
+                                pendingPostLocation = p to propLabel
+                                return true
+                            }
+                        },
+                    )
+                    overlays.add(eventsOverlay)
+
+                    val compassOverlay = CompassOverlay(
+                        ctx,
+                        InternalCompassOrientationProvider(ctx),
+                        this,
+                    ).apply { enableCompass() }
+                    overlays.add(compassOverlay)
+
+                    val locationOverlay = MyLocationNewOverlay(GpsMyLocationProvider(ctx), this).apply {
+                        enableMyLocation()
+                        if (state.followGps) enableFollowLocation()
+                    }
+                    overlays.add(locationOverlay)
+                    myLocationOverlayRef = locationOverlay
+                    mapViewRef = this
+                }
+            },
+            onRelease = { map ->
+                map.onDetach()
+            },
+        )
+
+        // Top HUD bar: NåsØst + Current Property + Wind + Search
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "NØ",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                val lat = state.currentGpsLat
+                                val lon = state.currentGpsLon
+                                if (lat != null && lon != null) {
+                                    viewModel.lookupCurrentGpsProperty(lat, lon)
+                                }
+                            },
+                    ) {
+                        Text(
+                            text = "NåsØst Jaktkart",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        val prop = state.currentProperty
+                        Text(
+                            text = when {
+                                prop != null -> "Du står på: ${prop.fullLabel}"
+                                hasLocationPermission -> "Venter på GPS / eiendomsdata…"
+                                else -> "Trykk på kartet for eiendom (gnr/bnr)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    state.windInfo?.let { wind ->
+                        WindPill(wind = wind)
+                    }
+
+                    IconButton(onClick = { showSearchSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Søk sted eller gnr/bnr",
+                        )
+                    }
+                }
+            }
+
+            if (state.isLookingUpProperty) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+            }
+
+            TerrainStatusBanner(status = state.terrainStatus)
+        }
+
+        // Right-side control buttons
+        val bottomOffset = when {
+            state.isMeasuring || state.selectedProperty != null -> 190.dp
+            else -> 20.dp
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 14.dp, bottom = bottomOffset),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            SmallFloatingActionButton(
+                onClick = { showSettingsSheet = true },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = "Innstillinger")
+            }
+
+            SmallFloatingActionButton(
+                onClick = { showLayersSheet = true },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Icon(Icons.Default.Layers, contentDescription = "Kartlag")
+            }
+
+            SmallFloatingActionButton(
+                onClick = { showTeamSheet = true },
+                containerColor = if (state.teamSyncEnabled) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            ) {
+                Icon(Icons.Default.Group, contentDescription = "Jaktlag posisjonsdeling")
+            }
+
+            SmallFloatingActionButton(
+                onClick = { viewModel.toggleMeasureMode() },
+                containerColor = if (state.isMeasuring) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            ) {
+                Icon(Icons.Default.Straighten, contentDescription = "Mål avstand og retning")
+            }
+
+            SmallFloatingActionButton(
+                onClick = { showOfflineDialog = true },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Icon(Icons.Default.CloudDownload, contentDescription = "Last ned offline-kart")
+            }
+
+            SmallFloatingActionButton(
+                onClick = { showPostsSheet = true },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Icon(Icons.Default.LocationOn, contentDescription = "Jaktposter")
+            }
+
+            SmallFloatingActionButton(
+                onClick = {
+                    val center = mapViewRef?.mapCenter
+                    if (center != null) {
+                        val propLabel = state.selectedProperty?.shortLabel
+                            ?: state.currentProperty?.shortLabel
+                            ?: ""
+                        pendingPostLocation = GeoPoint(center.latitude, center.longitude) to propLabel
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Icon(Icons.Default.AddLocationAlt, contentDescription = "Ny post / skuddplass")
+            }
+
+            FloatingActionButton(
+                onClick = {
+                    if (!hasLocationPermission) {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    } else {
+                        viewModel.setFollowGps(true)
+                        val lat = state.currentGpsLat
+                        val lon = state.currentGpsLon
+                        if (lat != null && lon != null) {
+                            mapViewRef?.controller?.animateTo(GeoPoint(lat, lon))
+                            viewModel.lookupCurrentGpsProperty(lat, lon)
+                        }
+                    }
+                },
+                containerColor = if (state.followGps) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surface
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MyLocation,
+                    contentDescription = "Sentrer på min posisjon",
+                )
+            }
+        }
+
+        // Measurement card (priority over property card when measuring)
+        if (state.isMeasuring) {
+            MeasureCard(
+                points = state.measurePoints,
+                currentGps = state.currentGpsLat?.let { lat ->
+                    state.currentGpsLon?.let { lon -> LatLon(lat, lon) }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(12.dp),
+                onAddGpsStart = { lat, lon -> viewModel.addMeasurePoint(lat, lon) },
+                onClear = { viewModel.clearMeasurePoints() },
+                onClose = { viewModel.toggleMeasureMode() },
+            )
+        } else {
+            state.selectedProperty?.let { prop ->
+                SelectedPropertyCard(
+                    property = prop,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(12.dp),
+                    onClose = { viewModel.clearSelectedProperty() },
+                    onSavePost = {
+                        pendingPostLocation = GeoPoint(prop.latitude, prop.longitude) to prop.shortLabel
+                    },
+                    onShare = {
+                        shareCoordinates(
+                            context = context,
+                            title = "Eiendom ${prop.fullLabel}",
+                            lat = prop.latitude,
+                            lon = prop.longitude,
+                        )
+                    },
+                )
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 8.dp),
+        )
+
+        // Twilight / Night-vision red filter overlay (touch-passthrough)
+        if (state.twilightMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x523B0000)),
+            )
+        }
+    }
+
+    if (showLayersSheet) {
+        ModalBottomSheet(onDismissRequest = { showLayersSheet = false }) {
+            LayersSheetContent(
+                state = state,
+                onSelectBaseLayer = viewModel::setBaseLayer,
+                onToggleHuntingTerrain = viewModel::setShowHuntingTerrain,
+                onToggleBoundaries = viewModel::setShowBoundaries,
+                onToggleIds = viewModel::setShowPropertyIds,
+                onTogglePoints = viewModel::setShowBoundaryPoints,
+                onCenterOnTerrain = {
+                    viewModel.setFollowGps(false)
+                    mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
+                    showLayersSheet = false
+                },
+            )
+        }
+    }
+
+    if (showSettingsSheet) {
+        ModalBottomSheet(onDismissRequest = { showSettingsSheet = false }) {
+            SettingsSheetContent(
+                state = state,
+                onToggleOutOfBoundsAlert = viewModel::setOutOfBoundsAlertEnabled,
+                onToggleBatterySaver = viewModel::setBatterySaverOnPost,
+                onToggleTwilight = viewModel::setTwilightMode,
+            )
+        }
+    }
+
+    if (showSearchSheet) {
+        ModalBottomSheet(onDismissRequest = { showSearchSheet = false }) {
+            SearchSheetContent(
+                state = state,
+                onSearch = viewModel::search,
+                onSelectResult = { res ->
+                    viewModel.selectSearchResult(res)
+                    mapViewRef?.controller?.animateTo(GeoPoint(res.lat, res.lon), 15.5, 600L)
+                    showSearchSheet = false
+                },
+            )
+        }
+    }
+
+    if (showPostsSheet) {
+        ModalBottomSheet(onDismissRequest = { showPostsSheet = false }) {
+            HuntingPostsSheetContent(
+                posts = state.huntingPosts,
+                onGoToPost = { post ->
+                    viewModel.setFollowGps(false)
+                    mapViewRef?.controller?.animateTo(GeoPoint(post.lat, post.lon), 16.0, 600L)
+                    showPostsSheet = false
+                },
+                onSharePost = { post ->
+                    shareCoordinates(
+                        context = context,
+                        title = "${post.category.label}: ${post.name} (${post.propertyLabel})",
+                        lat = post.lat,
+                        lon = post.lon,
+                    )
+                },
+                onDeletePost = viewModel::deleteHuntingPost,
+                onExportAll = {
+                    val file = viewModel.exportPostsFile()
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file,
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "NåsØst jaktposter")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Del jaktposter med laget"))
+                },
+                onImportFile = {
+                    importPostsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+            )
+        }
+    }
+
+    if (showTeamSheet) {
+        ModalBottomSheet(onDismissRequest = { showTeamSheet = false }) {
+            TeamSyncSheetContent(
+                state = state,
+                onApply = { enabled, code, name ->
+                    viewModel.configureTeamSync(enabled, code, name)
+                    showTeamSheet = false
+                },
+                onJumpToMember = { lat, lon ->
+                    viewModel.setFollowGps(false)
+                    mapViewRef?.controller?.animateTo(GeoPoint(lat, lon), 15.5, 600L)
+                    showTeamSheet = false
+                },
+            )
+        }
+    }
+
+    pendingPostLocation?.let { (point, propLabel) ->
+        NewPostDialog(
+            point = point,
+            defaultPropertyLabel = propLabel,
+            onDismiss = { pendingPostLocation = null },
+            onSave = { name, note, category, flightDeg, sectorDeg, radiusM ->
+                viewModel.addHuntingPost(
+                    name = name,
+                    note = note,
+                    category = category,
+                    lat = point.latitude,
+                    lon = point.longitude,
+                    propertyLabel = propLabel,
+                    flightBearingDeg = flightDeg,
+                    safeSectorCenterDeg = sectorDeg,
+                    safetyRadiusMeters = radiusM,
+                )
+                pendingPostLocation = null
+            },
+        )
+    }
+
+    if (showOfflineDialog) {
+        OfflineDownloadDialog(
+            mapView = mapViewRef,
+            onDismiss = { showOfflineDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun WindPill(wind: WindInfo) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.padding(end = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Navigation,
+                contentDescription = "Vindretning",
+                modifier = Modifier
+                    .size(14.dp)
+                    .rotate(wind.blowingToDeg),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = String.format(Locale.US, "%.1f m/s %s • %.0f°", wind.speedMs, wind.cardinalFrom, wind.temperatureC),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MeasureCard(
+    points: List<LatLon>,
+    currentGps: LatLon?,
+    modifier: Modifier = Modifier,
+    onAddGpsStart: (Double, Double) -> Unit,
+    onClear: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val totalMeters = remember(points) {
+        var sum = 0.0
+        for (i in 0 until points.lastIndex) {
+            sum += distanceMeters(points[i], points[i + 1])
+        }
+        sum
+    }
+    val lastBearing = remember(points) {
+        if (points.size >= 2) {
+            bearingDegrees(points[points.lastIndex - 1], points.last())
+        } else {
+            null
+        }
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Avstandsmåler (${points.size} punkt)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    val distText = if (totalMeters >= 1000) {
+                        String.format(Locale.US, "%.2f km", totalMeters / 1000.0)
+                    } else {
+                        "${totalMeters.toInt()} m"
+                    }
+                    val bearingText = lastBearing?.let { deg ->
+                        " • Peiling ${deg.toInt()}° (${cardinalFromDeg(deg)})"
+                    }.orEmpty()
+                    Text(
+                        text = if (points.size < 2) {
+                            "Trykk på kartet for å måle avstand og retning"
+                        } else {
+                            "Total: $distText$bearingText"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, contentDescription = "Lukk måling")
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (currentGps != null) {
+                    OutlinedButton(
+                        onClick = { onAddGpsStart(currentGps.lat, currentGps.lon) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Legg til min GPS")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onClear,
+                    enabled = points.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Tøm punkter")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TerrainStatusBanner(status: TerrainStatus) {
+    when (status) {
+        TerrainStatus.Unknown -> Unit
+        is TerrainStatus.Inside -> {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF14532D).copy(alpha = 0.92f),
+                shadowElevation = 4.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Innenfor jaktterreng (${status.matrikkelnummer}) • ${status.distanceToBoundaryMeters} m til grense",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        is TerrainStatus.Outside -> {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFB91C1C).copy(alpha = 0.95f),
+                shadowElevation = 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                    Text(
+                        text = "ADVARSEL: Du er utenfor jaktterrenget! (${status.distanceToTerrainMeters} m fra grense)",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedPropertyCard(
+    property: PropertyInfo,
+    modifier: Modifier = Modifier,
+    onClose: () -> Unit,
+    onSavePost: () -> Unit,
+    onShare: () -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = property.fullLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = buildString {
+                            if (property.matrikkelnummertekst.isNotBlank()) {
+                                append("Matrikkel ${property.matrikkelnummertekst} • ")
+                            }
+                            append(
+                                String.format(
+                                    Locale.US,
+                                    "%.5f, %.5f",
+                                    property.latitude,
+                                    property.longitude,
+                                ),
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, contentDescription = "Lukk")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onSavePost,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Lagre post")
+                }
+                OutlinedButton(
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Del med laget")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayersSheetContent(
+    state: NasOstUiState,
+    onSelectBaseLayer: (KartverketBaseLayer) -> Unit,
+    onToggleHuntingTerrain: (Boolean) -> Unit,
+    onToggleBoundaries: (Boolean) -> Unit,
+    onToggleIds: (Boolean) -> Unit,
+    onTogglePoints: (Boolean) -> Unit,
+    onCenterOnTerrain: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("NåsØst jaktterreng (Drangedal)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LayerToggleRow("Marker jaktterreng (7/5, 7/6, 7/33, 7/34)", state.showHuntingTerrain, onToggleHuntingTerrain)
+        OutlinedButton(
+            onClick = onCenterOnTerrain,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Gå til NåsØst jaktterreng")
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        Text("Bakgrunnskart", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+        KartverketBaseLayer.entries.forEach { layer ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectBaseLayer(layer) }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = state.baseLayer == layer,
+                    onClick = { onSelectBaseLayer(layer) },
+                )
+                Text(layer.label, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        Text("Eiendomsdata (Matrikkel WMS)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+
+        LayerToggleRow("Eiendomsgrenser (teig)", state.showBoundaries, onToggleBoundaries)
+        LayerToggleRow("Gnr/Bnr-nummer på kartet", state.showPropertyIds, onToggleIds)
+        LayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
+
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SettingsSheetContent(
+    state: NasOstUiState,
+    onToggleOutOfBoundsAlert: (Boolean) -> Unit,
+    onToggleBatterySaver: (Boolean) -> Unit,
+    onToggleTwilight: (Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Innstillinger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
+        LayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
+        LayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun LayerToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SearchSheetContent(
+    state: NasOstUiState,
+    onSearch: (String) -> Unit,
+    onSelectResult: (no.nils.nasost.data.SearchResult) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Søk sted, adresse eller gnr/bnr", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Tips: Skriv stedsnavn, adresse, «4016 7/5» eller bare «7/5» i aktiv kommune.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("F.eks. Drangedal eller 7/5") },
+            )
+            Button(
+                onClick = { onSearch(query) },
+                enabled = !state.isSearching && query.isNotBlank(),
+            ) {
+                if (state.isSearching) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("Søk")
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(280.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(state.searchResults) { item ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectResult(item) },
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        if (item.subtitle.isNotBlank()) {
+                            Text(
+                                item.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HuntingPostsSheetContent(
+    posts: List<HuntingPost>,
+    onGoToPost: (HuntingPost) -> Unit,
+    onSharePost: (HuntingPost) -> Unit,
+    onDeletePost: (String) -> Unit,
+    onExportAll: () -> Unit,
+    onImportFile: () -> Unit,
+) {
+    val timeFormat = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Lagrede poster & skuddplasser (${posts.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onExportAll,
+                enabled = posts.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Eksporter alle")
+            }
+            OutlinedButton(
+                onClick = onImportFile,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Importer fil")
+            }
+        }
+
+        if (posts.isEmpty()) {
+            Text(
+                text = "Ingen lagrede poster ennå. Hold inne på kartet eller trykk «+» for å legge til jaktpost, skuddplass eller sikkerhetssone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(300.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(posts, key = { it.id }) { post ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onGoToPost(post) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${post.category.label}: ${post.name}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                val extra = buildList {
+                                    if (post.propertyLabel.isNotBlank()) add(post.propertyLabel)
+                                    if (post.category == PostCategory.SKUDDPLASS && post.flightBearingDeg != null) {
+                                        add("Flukt: ${post.flightBearingDeg.toInt()}° (${cardinalFromDeg(post.flightBearingDeg.toDouble())})")
+                                    }
+                                    if (post.note.isNotBlank()) add(post.note)
+                                    add(timeFormat.format(Date(post.createdAtMillis)))
+                                }.joinToString(" • ")
+                                Text(
+                                    text = extra,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(onClick = { onSharePost(post) }) {
+                                Icon(Icons.Default.Share, contentDescription = "Del post")
+                            }
+                            IconButton(onClick = { onDeletePost(post.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Slett post")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamSyncSheetContent(
+    state: NasOstUiState,
+    onApply: (enabled: Boolean, teamCode: String, memberName: String) -> Unit,
+    onJumpToMember: (Double, Double) -> Unit,
+) {
+    var enabled by remember { mutableStateOf(state.teamSyncEnabled) }
+    var teamCode by remember { mutableStateOf(state.teamCode) }
+    var memberName by remember { mutableStateOf(state.memberName) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Jaktlag – Live posisjon", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Alle i laget som bruker samme lagkode ser hverandres posisjon på kartet i sanntid.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        OutlinedTextField(
+            value = memberName,
+            onValueChange = { memberName = it },
+            label = { Text("Ditt navn / post (f.eks. Nils)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = teamCode,
+            onValueChange = { teamCode = it },
+            label = { Text("Lagkode (f.eks. nasost-elg26)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        LayerToggleRow("Del min posisjon med laget", enabled) { enabled = it }
+
+        Button(
+            onClick = { onApply(enabled, teamCode, memberName) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Lagre innstillinger")
+        }
+
+        if (state.teamMembers.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Jegere på nett (${state.teamMembers.size})", style = MaterialTheme.typography.titleSmall)
+            state.teamMembers.forEach { m ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onJumpToMember(m.lat, m.lon) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(m.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    val mins = ((System.currentTimeMillis() - m.updatedAtMillis) / 60_000L).coerceAtLeast(0)
+                    Text(
+                        if (mins == 0L) "nå" else "$mins min siden",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewPostDialog(
+    point: GeoPoint,
+    defaultPropertyLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        note: String,
+        category: PostCategory,
+        flightDeg: Float?,
+        sectorDeg: Float?,
+        radiusM: Int,
+    ) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(PostCategory.POST) }
+    var flightBearing by remember { mutableFloatStateOf(0f) }
+    var useSafeSector by remember { mutableStateOf(false) }
+    var safeSectorCenter by remember { mutableFloatStateOf(0f) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ny markør") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (defaultPropertyLabel.isNotBlank()) {
+                    Text(
+                        text = "Eiendom: $defaultPropertyLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PostCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat.label) },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = {
+                        Text(
+                            when (category) {
+                                PostCategory.SKUDDPLASS -> "Beskrivelse (f.eks. Elgku påskutt)"
+                                PostCategory.SIKKERHETSSONE -> "Navn (f.eks. Hytte / vei)"
+                                else -> "Navn (f.eks. Post 4 Myra)"
+                            },
+                        )
+                    },
+                    singleLine = true,
+                )
+
+                if (category == PostCategory.SKUDDPLASS) {
+                    Text(
+                        text = "Fluktretning: ${flightBearing.toInt()}° (${cardinalFromDeg(flightBearing.toDouble())})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFB91C1C),
+                    )
+                    Slider(
+                        value = flightBearing,
+                        onValueChange = { flightBearing = it },
+                        valueRange = 0f..359f,
+                    )
+                }
+
+                if (category == PostCategory.POST) {
+                    LayerToggleRow("Vis trygg skuddsektor (90°)", useSafeSector) { useSafeSector = it }
+                    if (useSafeSector) {
+                        Text(
+                            text = "Skuddretning: ${safeSectorCenter.toInt()}° (${cardinalFromDeg(safeSectorCenter.toDouble())})",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Slider(
+                            value = safeSectorCenter,
+                            onValueChange = { safeSectorCenter = it },
+                            valueRange = 0f..359f,
+                        )
+                    }
+                }
+
+                if (category == PostCategory.SIKKERHETSSONE) {
+                    Text(
+                        text = "Tegner rød sikkerhetssone med 150 m radius på kartet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB91C1C),
+                    )
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Notat (valgfritt)") },
+                    maxLines = 2,
+                )
+
+                Text(
+                    text = String.format(Locale.US, "Posisjon: %.5f, %.5f", point.latitude, point.longitude),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        name,
+                        note,
+                        category,
+                        if (category == PostCategory.SKUDDPLASS) flightBearing else null,
+                        if (category == PostCategory.POST && useSafeSector) safeSectorCenter else null,
+                        150,
+                    )
+                },
+            ) {
+                Text("Lagre")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Avbryt")
+            }
+        },
+    )
+}
+
+@Composable
+private fun OfflineDownloadDialog(
+    mapView: MapView?,
+    onDismiss: () -> Unit,
+) {
+    var isDownloading by remember { mutableStateOf(false) }
+    var progressText by remember { mutableStateOf("Klar til å lagre synlig kartutsnitt (zoom 12–16) for bruk uten mobildekning.") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isDownloading) onDismiss() },
+        title = { Text("Offline-kart for jakt") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(progressText, style = MaterialTheme.typography.bodyMedium)
+                if (isDownloading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isDownloading && mapView != null,
+                onClick = {
+                    val map = mapView ?: return@Button
+                    isDownloading = true
+                    progressText = "Laster ned kartfliser…"
+                    val cacheManager = CacheManager(map)
+                    val bbox = map.boundingBox
+                    cacheManager.downloadAreaAsync(
+                        map.context,
+                        bbox,
+                        12,
+                        16,
+                        object : CacheManager.CacheManagerCallback {
+                            override fun onTaskComplete() {
+                                isDownloading = false
+                                progressText = "Ferdig! Kartutsnittet er lagret lokalt."
+                            }
+
+                            override fun onTaskFailed(errors: Int) {
+                                isDownloading = false
+                                progressText = "Nedlasting fullført med $errors feil."
+                            }
+
+                            override fun updateProgress(
+                                progress: Int,
+                                currentZoomLevel: Int,
+                                zoomMin: Int,
+                                zoomMax: Int,
+                            ) {
+                                progressText = "Laster ned zoom $currentZoomLevel ($progress fliser)…"
+                            }
+
+                            override fun downloadStarted() {
+                                progressText = "Starter nedlasting…"
+                            }
+
+                            override fun setPossibleTilesInArea(total: Int) {
+                                progressText = "Laster ned $total kartfliser…"
+                            }
+                        },
+                    )
+                },
+            ) {
+                Text("Last ned område")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isDownloading) {
+                Text("Lukk")
+            }
+        },
+    )
+}
+
+private fun shareCoordinates(
+    context: Context,
+    title: String,
+    lat: Double,
+    lon: Double,
+) {
+    val coords = String.format(Locale.US, "%.6f, %.6f", lat, lon)
+    val mapsUrl = String.format(Locale.US, "https://www.google.com/maps/search/?api=1&query=%.6f,%.6f", lat, lon)
+    val text = "NåsØst – $title\nKoordinater: $coords\nKart: $mapsUrl"
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(intent, "Del posisjon med jaktlaget"))
+}
+
+private fun offsetPoint(start: GeoPoint, bearingDeg: Double, distanceMeters: Double): GeoPoint {
+    val earthRadius = 6_371_000.0
+    val angDist = distanceMeters / earthRadius
+    val brng = Math.toRadians(bearingDeg)
+    val lat1 = Math.toRadians(start.latitude)
+    val lon1 = Math.toRadians(start.longitude)
+
+    val lat2 = asin(sin(lat1) * cos(angDist) + cos(lat1) * sin(angDist) * cos(brng))
+    val lon2 = lon1 + atan2(
+        sin(brng) * sin(angDist) * cos(lat1),
+        cos(angDist) - sin(lat1) * sin(lat2),
+    )
+    return GeoPoint(Math.toDegrees(lat2), Math.toDegrees(lon2))
+}
+
+private fun createSectorPoints(
+    center: GeoPoint,
+    centerBearingDeg: Float,
+    widthDeg: Float,
+    radiusMeters: Double,
+): List<GeoPoint> {
+    val half = widthDeg / 2f
+    val start = centerBearingDeg - half
+    val end = centerBearingDeg + half
+    val pts = mutableListOf(center)
+    var angle = start
+    while (angle <= end) {
+        pts.add(offsetPoint(center, ((angle % 360f) + 360f) % 360f.toDouble(), radiusMeters))
+        angle += 10f
+    }
+    pts.add(offsetPoint(center, ((end % 360f) + 360f) % 360f.toDouble(), radiusMeters))
+    pts.add(center)
+    return pts
+}
+
+private fun distanceMeters(a: LatLon, b: LatLon): Double {
+    val results = FloatArray(1)
+    Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, results)
+    return results[0].toDouble()
+}
+
+private fun bearingDegrees(a: LatLon, b: LatLon): Double {
+    val lat1 = Math.toRadians(a.lat)
+    val lat2 = Math.toRadians(b.lat)
+    val dLon = Math.toRadians(b.lon - a.lon)
+    val y = sin(dLon) * cos(lat2)
+    val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+    return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
+}
+
+private fun cardinalFromDeg(deg: Double): String {
+    val dirs = listOf("N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV")
+    val idx = (((deg + 22.5) % 360.0) / 45.0).toInt().coerceIn(0, 7)
+    return dirs[idx]
+}

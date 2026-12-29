@@ -559,12 +559,21 @@
     document.getElementById('nav-team').click();
   };
 
+  window.__openLightbox = (src) => {
+    document.getElementById('img-lightbox-img').src = src;
+    document.getElementById('img-lightbox').classList.remove('hidden');
+  };
+  document.getElementById('img-lightbox').onclick = () => {
+    document.getElementById('img-lightbox').classList.add('hidden');
+  };
+
   document.getElementById('nav-team').onclick = () => {
     state.unreadChatCount = 0;
     updateChatBadge();
     const chatsHtml = state.teamChats.slice(-8).map((c) => {
-      const imgHtml = c.imageBase64
-        ? `<img src="data:image/jpeg;base64,${c.imageBase64.replace(/^data:image\/\w+;base64,/, '')}" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-top:6px;" alt="Bilde">`
+      const dataUrl = c.imageBase64 ? `data:image/jpeg;base64,${c.imageBase64.replace(/^data:image\/\w+;base64,/, '')}` : '';
+      const imgHtml = dataUrl
+        ? `<img src="${dataUrl}" onclick="window.__openLightbox(this.src)" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-top:6px;cursor:pointer;" alt="Bilde">`
         : '';
       return `<div class="list-item"><div style="width:100%;"><strong>${c.sender}</strong><br>${c.text}${imgHtml}</div></div>`;
     }).join('');

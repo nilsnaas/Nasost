@@ -105,6 +105,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -2004,6 +2006,7 @@ private fun TeamSyncSheetContent(
     var teamCode by remember { mutableStateOf(state.teamCode) }
     var memberName by remember { mutableStateOf(state.memberName) }
     var chatInput by remember { mutableStateOf("") }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val chatTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     val cameraFile = remember { File(context.cacheDir, "nasost_chat_photo.jpg") }
@@ -2131,7 +2134,8 @@ private fun TeamSyncSheetContent(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(180.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { previewBitmap = bmp },
                                     )
                                 }
                             }
@@ -2166,6 +2170,40 @@ private fun TeamSyncSheetContent(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
+    }
+
+    previewBitmap?.let { bmp ->
+        Dialog(
+            onDismissRequest = { previewBitmap = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .clickable { previewBitmap = null },
+            ) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Fullskjermbilde",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                IconButton(
+                    onClick = { previewBitmap = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Lukk bilde",
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
     }
 }
 

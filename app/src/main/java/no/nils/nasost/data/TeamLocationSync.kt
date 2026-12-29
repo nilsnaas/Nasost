@@ -59,6 +59,13 @@ class TeamLocationSync {
         }
     }
 
+    suspend fun publishClearChat(teamCode: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (teamCode.isBlank()) return@runCatching
+            postToTopic(teamCode, title = "NasOstChatClear", payload = System.currentTimeMillis().toString())
+        }
+    }
+
     private fun postToTopic(teamCode: String, title: String, payload: String) {
         val topic = URLEncoder.encode(topicName(teamCode), "UTF-8")
         val conn = (URL("https://ntfy.sh/$topic").openConnection() as HttpURLConnection).apply {
@@ -101,6 +108,7 @@ class TeamLocationSync {
                 val lines = conn.inputStream.bufferedReader().readLines()
                 val latestByMember = linkedMapOf<String, TeamMemberLocation>()
                 val chatMessages = mutableListOf<TeamChatMessage>()
+                var latestClearMillis = 0L
                 val thirtyMinsAgo = System.currentTimeMillis() - 30 * 60_000L
 
                 for (line in lines) {
@@ -109,22 +117,30 @@ class TeamLocationSync {
                         val event = json.parseToJsonElement(line).jsonObject
                         val title = event["title"]?.jsonPrimitive?.content.orEmpty()
                         val msg = event["message"]?.jsonPrimitive?.content ?: return@runCatching
-                        if (title == "NasOstChat") {
-                            chatMessages.add(json.decodeFromString<TeamChatMessage>(msg))
-                        } else {
-                            val member = json.decodeFromString<TeamMemberLocation>(msg)
-                            if (member.updatedAtMillis >= thirtyMinsAgo &&
-                                !member.name.equals(ownName.trim(), ignoreCase = true)
-                            ) {
-                                val existing = latestByMember[member.name]
-                                if (existing == null || member.updatedAtMillis > existing.updatedAtMillis) {
-                                    latestByMember[member.name] = member
+                        when (title) {
+                            "NasOstChatClear" -> {
+                                val ts = msg.trim().toLongOrNull() ?: 0L
+                                if (ts > latestClearMillis) latestClearMillis = ts
+                            }
+                            "NasOstChat" -> {
+                                chatMessages.add(json.decodeFromString<TeamChatMessage>(msg))
+                            }
+                            else -> {
+                                val member = json.decodeFromString<TeamMemberLocation>(msg)
+                                if (member.updatedAtMillis >= thirtyMinsAgo &&
+                                    !member.name.equals(ownName.trim(), ignoreCase = true)
+                                ) {
+                                    val existing = latestByMember[member.name]
+                                    if (existing == null || member.updatedAtMillis > existing.updatedAtMillis) {
+                                        latestByMember[member.name] = member
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                latestByMember.values.toList() to chatMessages.takeLast(30)
+                val visibleChats = chatMessages.filter { it.sentAtMillis > latestClearMillis }.takeLast(30)
+                latestByMember.values.toList() to visibleChats
             } finally {
                 conn.disconnect()
             }

@@ -20,6 +20,7 @@
     showOwnTrack: true,
     showLiveData: true,
     showTerrainBanner: true,
+    chatNotifications: true,
     twilightMode: false,
     followGps: true,
     isMeasuring: false,
@@ -31,6 +32,8 @@
     team: JSON.parse(localStorage.getItem(STORAGE_TEAM) || '{"enabled":false,"code":"nasost-jakt","name":""}'),
     teamMembers: [],
     teamChats: [],
+    lastSeenChatMs: Date.now(),
+    chatBaselineInit: false,
     terrainFeatures: [],
   };
 
@@ -341,11 +344,17 @@
       const text = await r.text();
       const members = {};
       const chats = [];
+      let latestClearMs = 0;
       const cutoff = Date.now() - 30 * 60000;
       text.split('\n').forEach((line) => {
         if (!line.trim()) return;
         try {
           const ev = JSON.parse(line);
+          if (ev.title === 'NasOstChatClear') {
+            const ts = Number(ev.message) || 0;
+            if (ts > latestClearMs) latestClearMs = ts;
+            return;
+          }
           const msg = JSON.parse(ev.message);
           if (ev.title === 'NasOstChat') {
             chats.push(msg);
@@ -357,7 +366,26 @@
         } catch {}
       });
       state.teamMembers = Object.values(members);
-      state.teamChats = chats.slice(-25);
+      state.teamChats = chats.filter((c) => (c.sentAtMillis || 0) > latestClearMs).slice(-25);
+
+      if (state.teamChats.length) {
+        const maxMs = Math.max(...state.teamChats.map((c) => c.sentAtMillis || 0));
+        if (!state.chatBaselineInit) {
+          state.chatBaselineInit = true;
+          state.lastSeenChatMs = maxMs;
+        } else {
+          const own = (state.team.name || '').trim().toLowerCase();
+          const incoming = state.teamChats.filter((c) => (c.sentAtMillis || 0) > state.lastSeenChatMs && (!own || (c.sender || '').toLowerCase() !== own));
+          if (maxMs > state.lastSeenChatMs) state.lastSeenChatMs = maxMs;
+          if (incoming.length && state.chatNotifications) {
+            const lastMsg = incoming[incoming.length - 1];
+            showInfoCard(`<b>Melding fra ${lastMsg.sender}</b><br>${lastMsg.text}`);
+            if ('Notification' in window && Notification.permission === 'granted') {
+              new Notification(`NåsØst – ${lastMsg.sender}`, { body: lastMsg.text });
+            }
+          }
+        }
+      }
       teamLayer.clearLayers();
       state.teamMembers.forEach((m) => {
         L.circleMarker([m.lat, m.lon], {
@@ -475,6 +503,7 @@
     openSheet('Innstillinger', `
       <label class="row-toggle"><span>Vis live-data (vær, jaktlag, oppslag)</span><input type="checkbox" id="s-live" ${state.showLiveData ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Vis terrengstatus (innenfor/utenfor)</span><input type="checkbox" id="s-terr" ${state.showTerrainBanner ? 'checked' : ''}></label>
+      <label class="row-toggle"><span>Varsle ved ny lag-melding</span><input type="checkbox" id="s-chat" ${state.chatNotifications ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Skumringsmodus (rødt nattfilter)</span><input type="checkbox" id="s-twi" ${state.twilightMode ? 'checked' : ''}></label>
       <hr>
       <div style="font-size:13px;color:#6b7280;">Laget av Nils Naas 2026 • NåsØst Web (PWA)</div>
@@ -487,6 +516,12 @@
         renderGpsOverlays();
       };
       b.querySelector('#s-terr').onchange = (e) => { state.showTerrainBanner = e.target.checked; updateTerrainBanner(); };
+      b.querySelector('#s-chat').onchange = (e) => {
+        state.chatNotifications = e.target.checked;
+        if (state.chatNotifications && 'Notification' in window && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
+      };
       b.querySelector('#s-twi').onchange = (e) => {
         state.twilightMode = e.target.checked;
         document.getElementById('twilight-overlay').classList.toggle('hidden', !state.twilightMode);
@@ -511,6 +546,10 @@
       <label class="row-toggle"><span>Koble til jaktlag</span><input type="checkbox" id="tm-en" ${state.team.enabled ? 'checked' : ''}></label>
       <button id="tm-save" class="btn">Lagre og synkroniser</button>
       <hr>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Lag-chat</strong>
+        <button id="tm-clear" class="btn secondary" type="button">Ny chat / Tøm</button>
+      </div>
       ${chatsHtml}
       <div style="display:flex;gap:8px;">
         <input id="tm-chat" class="input" placeholder="Skriv melding til laget…">
@@ -524,8 +563,22 @@
           enabled: b.querySelector('#tm-en').checked,
         };
         localStorage.setItem(STORAGE_TEAM, JSON.stringify(state.team));
+        if (state.team.enabled && state.chatNotifications && 'Notification' in window && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
         syncTeam();
         closeSheet();
+      };
+      b.querySelector('#tm-clear').onclick = async () => {
+        if (!state.team.code) return;
+        const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+          method: 'POST',
+          headers: { 'Title': 'NasOstChatClear' },
+          body: String(Date.now()),
+        });
+        state.teamChats = [];
+        document.getElementById('nav-team').click();
       };
       b.querySelector('#tm-send').onclick = async () => {
         const txt = b.querySelector('#tm-chat').value.trim();

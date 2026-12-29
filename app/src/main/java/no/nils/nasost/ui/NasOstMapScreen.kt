@@ -171,13 +171,19 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         Configuration.getInstance().apply {
             userAgentValue = "NasOst-Android/1.0"
         }
-        if (!hasLocationPermission) {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                ),
-            )
+        val permsToRequest = buildList {
+            if (!hasLocationPermission) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (permsToRequest.isNotEmpty()) {
+            permissionLauncher.launch(permsToRequest.toTypedArray())
         }
     }
 
@@ -928,9 +934,12 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 )
                 BottomBarIcon(
                     icon = Icons.Default.Group,
-                    label = "Jaktlag",
-                    highlighted = state.teamSyncEnabled,
-                    onClick = { showTeamSheet = true },
+                    label = if (state.hasUnreadChat) "Jaktlag •" else "Jaktlag",
+                    highlighted = state.teamSyncEnabled || state.hasUnreadChat,
+                    onClick = {
+                        viewModel.markChatsRead()
+                        showTeamSheet = true
+                    },
                 )
                 FloatingActionButton(
                     onClick = {
@@ -1054,6 +1063,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleLiveData = viewModel::setShowLiveData,
                 onToggleTerrainStatusBanner = viewModel::setShowTerrainStatusBanner,
                 onToggleOutOfBoundsAlert = viewModel::setOutOfBoundsAlertEnabled,
+                onToggleChatNotifications = viewModel::setChatNotificationsEnabled,
                 onToggleBatterySaver = viewModel::setBatterySaverOnPost,
                 onToggleTwilight = viewModel::setTwilightMode,
             )
@@ -1122,6 +1132,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     viewModel.configureTeamSync(enabled, code, name)
                 },
                 onSendChat = viewModel::sendTeamChatMessage,
+                onClearChat = viewModel::clearTeamChat,
                 onJumpToMember = { lat, lon ->
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(GeoPoint(lat, lon), 15.5, 600L)
@@ -1713,6 +1724,7 @@ private fun SettingsSheetContent(
     onToggleLiveData: (Boolean) -> Unit,
     onToggleTerrainStatusBanner: (Boolean) -> Unit,
     onToggleOutOfBoundsAlert: (Boolean) -> Unit,
+    onToggleChatNotifications: (Boolean) -> Unit,
     onToggleBatterySaver: (Boolean) -> Unit,
     onToggleTwilight: (Boolean) -> Unit,
 ) {
@@ -1727,6 +1739,7 @@ private fun SettingsSheetContent(
         LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
         LayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)
         LayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
+        LayerToggleRow("Varsle ved ny lag-melding", state.chatNotificationsEnabled, onToggleChatNotifications)
         LayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
         LayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -1940,6 +1953,7 @@ private fun TeamSyncSheetContent(
     state: NasOstUiState,
     onApply: (enabled: Boolean, teamCode: String, memberName: String) -> Unit,
     onSendChat: (String) -> Unit,
+    onClearChat: () -> Unit,
     onJumpToMember: (Double, Double) -> Unit,
 ) {
     var enabled by remember { mutableStateOf(state.teamSyncEnabled) }
@@ -2011,7 +2025,20 @@ private fun TeamSyncSheetContent(
 
         if (state.teamSyncEnabled) {
             HorizontalDivider()
-            Text("Lag-chat", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Lag-chat",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onClearChat) {
+                    Text("Ny chat / Tøm")
+                }
+            }
             if (state.teamChatMessages.isEmpty()) {
                 Text(
                     text = "Ingen meldinger ennå. Skriv en kort melding til laget nedenfor.",

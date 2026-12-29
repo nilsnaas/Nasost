@@ -1,7 +1,12 @@
 package no.nils.nasost.ui
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -53,6 +58,8 @@ data class NasOstUiState(
     val showLiveData: Boolean = true,
     val showTerrainStatusBanner: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
+    val chatNotificationsEnabled: Boolean = true,
+    val hasUnreadChat: Boolean = false,
     val batterySaverOnPost: Boolean = false,
     val twilightMode: Boolean = false,
     val terrainPolygons: List<TerrainPolygon> = emptyList(),
@@ -92,6 +99,8 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     private val lidarTrails = LidarTrailsLoader.loadFromAssets(application)
 
     private var lastOutOfBoundsVibrationMs = 0L
+    private var lastSeenChatMillis = System.currentTimeMillis()
+    private var initializedChatBaseline = false
 
     private val _uiState = MutableStateFlow(
         NasOstUiState(
@@ -120,6 +129,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
                         .onSuccess { (members, chats) ->
+                            handleIncomingChats(chats)
                             _uiState.update {
                                 it.copy(teamMembers = members, teamChatMessages = chats)
                             }
@@ -216,6 +226,14 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(outOfBoundsAlertEnabled = enabled) }
     }
 
+    fun setChatNotificationsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(chatNotificationsEnabled = enabled) }
+    }
+
+    fun markChatsRead() {
+        _uiState.update { it.copy(hasUnreadChat = false) }
+    }
+
     fun setBatterySaverOnPost(enabled: Boolean) {
         _uiState.update {
             it.copy(
@@ -274,6 +292,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
                     .onSuccess { (members, chats) ->
+                        handleIncomingChats(chats)
                         _uiState.update {
                             it.copy(teamMembers = members, teamChatMessages = chats)
                         }
@@ -297,6 +316,27 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(statusMessage = "Kunne ikke sende melding: ${err.message}") }
+                }
+        }
+    }
+
+    fun clearTeamChat() {
+        val code = _uiState.value.teamCode
+        if (code.isBlank()) return
+        viewModelScope.launch {
+            teamSync.publishClearChat(code)
+                .onSuccess {
+                    lastSeenChatMillis = System.currentTimeMillis()
+                    _uiState.update {
+                        it.copy(
+                            teamChatMessages = emptyList(),
+                            hasUnreadChat = false,
+                            statusMessage = "Chatten er tømt for laget",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(statusMessage = "Kunne ikke tømme chat: ${err.message}") }
                 }
         }
     }
@@ -342,6 +382,69 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             lookupCurrentGpsProperty(lat, lon)
             refreshWind(lat, lon)
         }
+    }
+
+    private fun handleIncomingChats(chats: List<TeamChatMessage>) {
+        if (chats.isEmpty()) return
+        val maxTime = chats.maxOf { it.sentAtMillis }
+        if (!initializedChatBaseline) {
+            initializedChatBaseline = true
+            lastSeenChatMillis = maxTime
+            return
+        }
+        val ownName = _uiState.value.memberName.trim()
+        val newMessages = chats.filter { msg ->
+            msg.sentAtMillis > lastSeenChatMillis &&
+                (ownName.isBlank() || !msg.sender.equals(ownName, ignoreCase = true))
+        }
+        if (maxTime > lastSeenChatMillis) {
+            lastSeenChatMillis = maxTime
+        }
+        if (newMessages.isNotEmpty()) {
+            _uiState.update { it.copy(hasUnreadChat = true) }
+            if (_uiState.value.chatNotificationsEnabled) {
+                val latest = newMessages.last()
+                showChatNotification(latest)
+            }
+        }
+    }
+
+    private fun showChatNotification(msg: TeamChatMessage) {
+        val app = getApplication<Application>()
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channelId = "nasost_team_chat"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Jaktlag-meldinger",
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            nm.createNotificationChannel(channel)
+        }
+        val launchIntent = app.packageManager.getLaunchIntentForPackage(app.packageName)
+            ?.apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP }
+        val pendingIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                app,
+                1001,
+                it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(app, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(app)
+        }
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("NåsØst – ${msg.sender}")
+            .setContentText(msg.text)
+            .setAutoCancel(true)
+            .apply { if (pendingIntent != null) setContentIntent(pendingIntent) }
+            .build()
+        nm.notify(1002, notification)
     }
 
     private fun triggerWarningVibration() {

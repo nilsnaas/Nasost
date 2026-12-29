@@ -334,14 +334,14 @@
     if (!state.showLiveData || !state.team.enabled || !state.team.code) return;
     const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     if (state.gps && state.team.name) {
-      fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+      fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
         method: 'POST',
         headers: { 'Title': 'NasOstPos' },
         body: JSON.stringify({ name: state.team.name, lat: state.gps.lat, lon: state.gps.lon, updatedAtMillis: Date.now() }),
       }).catch(() => {});
     }
     try {
-      const r = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}/json?poll=1&since=6h`);
+      const r = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}/json?poll=1&since=6h`);
       const text = await r.text();
       const members = {};
       const chats = [];
@@ -595,7 +595,7 @@
       b.querySelector('#tm-clear').onclick = async () => {
         if (!state.team.code) return;
         const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
-        await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+        const resp = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
           method: 'POST',
           headers: { 'Title': 'NasOstChatClear' },
           body: String(Date.now()),
@@ -622,7 +622,7 @@
         const topic = 'nasost_jakt_' + codeVal.toLowerCase().replace(/[^a-z0-9_-]/g, '');
         const msgObj = { sender: state.team.name, text: txt, sentAtMillis: Date.now() };
         try {
-          const resp = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+          const resp = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
             method: 'POST',
             headers: { 'Title': 'NasOstChat' },
             body: JSON.stringify(msgObj),

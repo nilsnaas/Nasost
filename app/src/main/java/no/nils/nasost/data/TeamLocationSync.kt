@@ -68,7 +68,7 @@ class TeamLocationSync {
 
     private fun postToTopic(teamCode: String, title: String, payload: String) {
         val topic = URLEncoder.encode(topicName(teamCode), "UTF-8")
-        val conn = (URL("https://ntfy.sh/$topic").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("https://nasost-relay.nilsnaas.workers.dev/$topic").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 6000
@@ -94,7 +94,7 @@ class TeamLocationSync {
         runCatching {
             if (teamCode.isBlank()) return@runCatching emptyList<TeamMemberLocation>() to emptyList()
             val topic = URLEncoder.encode(topicName(teamCode), "UTF-8")
-            val conn = (URL("https://ntfy.sh/$topic/json?poll=1&since=6h").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("https://nasost-relay.nilsnaas.workers.dev/$topic/json?poll=1&since=6h").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 6000

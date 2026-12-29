@@ -4,7 +4,7 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 
 ## Funksjoner
 
-- **Bakgrunnskart:** Topografisk norgeskart, gråtonekart og turkart fra Kartverket (`cache.kartverket.no`), samt flyfoto/satellitt.
+- **Bakgrunnskart:** Topografisk norgeskart, gråtonekart og turkart fra Kartverket (`cache.kartverket.no`), samt flyfoto/satellitt med valgfrie **stedsnavn** (`wms.stedsnavnenkel`) og **høydekoter** (`wms.topo` – `kd_hoydekurver,kd_hoydepunkt`).
 - **Eiendomsgrenser (Matrikkel WMS):** Transparent overlegg fra `wms.geonorge.no/skwms1/wms.matrikkel` med brytere for eiendomsgrenser (`eiendomsgrense`), gnr/bnr-nummer (`eiendoms_id`) og grensepunkter (`grensepunkt`).
 - **NåsØst jaktterreng (Drangedal 4016):** Fremhever teigene for `4016-7/5`, `4016-7/6`, `4016-7/33` og `4016-7/34` (lagret offline i `app/src/main/assets/nasost_jaktterreng.json`) og varsler med rødt banner og vibrasjon dersom du går utenfor terrenget.
 - **Live GPS & eiendomsoppslag:** Viser hvilket gnr/bnr du står på via `api.kartverket.no/eiendom/v1/punkt`, og lar deg trykke på kartet for å slå opp eiendom og teigpolygon.
@@ -15,7 +15,7 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 - **Avstandsmåler & kompasspeiling:** Mål avstand i meter/km og retning i grader mellom punkter eller fra din GPS-posisjon.
 - **Vind & vær (Yr / MET):** Viser vindretning, vindstyrke (`m/s`) og temperatur fra `api.met.no`.
 - **Live posisjon for jaktlaget:** Valgfri posisjonsdeling med felles lagkode via `ntfy.sh`.
-- **Offline-kart & feltmodus:** Last ned kartutsnitt (zoom 12–16) til lokal cache, og aktiver batterisparing på post eller rødt skumringsfilter under Innstillinger.
+- **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for terrengvarsel (vibrasjon), batterisparing på post og rødt skumringsfilter.
 
 ## Bygging
 

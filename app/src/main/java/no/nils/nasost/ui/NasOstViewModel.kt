@@ -59,7 +59,7 @@ data class NasOstUiState(
     val showTerrainStatusBanner: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
     val chatNotificationsEnabled: Boolean = true,
-    val hasUnreadChat: Boolean = false,
+    val unreadChatCount: Int = 0,
     val batterySaverOnPost: Boolean = false,
     val twilightMode: Boolean = false,
     val terrainPolygons: List<TerrainPolygon> = emptyList(),
@@ -231,7 +231,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun markChatsRead() {
-        _uiState.update { it.copy(hasUnreadChat = false) }
+        _uiState.update { it.copy(unreadChatCount = 0) }
     }
 
     fun setBatterySaverOnPost(enabled: Boolean) {
@@ -330,7 +330,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update {
                         it.copy(
                             teamChatMessages = emptyList(),
-                            hasUnreadChat = false,
+                            unreadChatCount = 0,
                             statusMessage = "Chatten er tømt for laget",
                         )
                     }
@@ -401,7 +401,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             lastSeenChatMillis = maxTime
         }
         if (newMessages.isNotEmpty()) {
-            _uiState.update { it.copy(hasUnreadChat = true) }
+            _uiState.update { it.copy(unreadChatCount = it.unreadChatCount + newMessages.size) }
             if (_uiState.value.chatNotificationsEnabled) {
                 val latest = newMessages.last()
                 showChatNotification(latest)

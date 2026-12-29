@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Group
@@ -858,6 +859,39 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.End,
         ) {
+            if (state.showLiveData && (state.teamSyncEnabled || state.unreadChatCount > 0)) {
+                Box {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            viewModel.markChatsRead()
+                            showTeamSheet = true
+                        },
+                        shape = CircleShape,
+                        containerColor = darkFabColor,
+                        contentColor = Color.White,
+                    ) {
+                        Icon(Icons.Default.Email, contentDescription = "Lag-meldinger")
+                    }
+                    if (state.unreadChatCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(19.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFDC2626)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = state.unreadChatCount.coerceAtMost(99).toString(),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
             SmallFloatingActionButton(
                 onClick = { viewModel.toggleMeasureMode() },
                 shape = CircleShape,
@@ -934,8 +968,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 )
                 BottomBarIcon(
                     icon = Icons.Default.Group,
-                    label = if (state.hasUnreadChat) "Jaktlag •" else "Jaktlag",
-                    highlighted = state.teamSyncEnabled || state.hasUnreadChat,
+                    label = if (state.unreadChatCount > 0) "Jaktlag (${state.unreadChatCount})" else "Jaktlag",
+                    highlighted = state.teamSyncEnabled || state.unreadChatCount > 0,
                     onClick = {
                         viewModel.markChatsRead()
                         showTeamSheet = true

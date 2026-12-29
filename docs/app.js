@@ -32,6 +32,7 @@
     team: JSON.parse(localStorage.getItem(STORAGE_TEAM) || '{"enabled":false,"code":"nasost-jakt","name":""}'),
     teamMembers: [],
     teamChats: [],
+    unreadChatCount: 0,
     lastSeenChatMs: Date.now(),
     chatBaselineInit: false,
     terrainFeatures: [],
@@ -377,11 +378,15 @@
           const own = (state.team.name || '').trim().toLowerCase();
           const incoming = state.teamChats.filter((c) => (c.sentAtMillis || 0) > state.lastSeenChatMs && (!own || (c.sender || '').toLowerCase() !== own));
           if (maxMs > state.lastSeenChatMs) state.lastSeenChatMs = maxMs;
-          if (incoming.length && state.chatNotifications) {
-            const lastMsg = incoming[incoming.length - 1];
-            showInfoCard(`<b>Melding fra ${lastMsg.sender}</b><br>${lastMsg.text}`);
-            if ('Notification' in window && Notification.permission === 'granted') {
-              new Notification(`NåsØst – ${lastMsg.sender}`, { body: lastMsg.text });
+          if (incoming.length) {
+            state.unreadChatCount += incoming.length;
+            updateChatBadge();
+            if (state.chatNotifications) {
+              const lastMsg = incoming[incoming.length - 1];
+              showInfoCard(`<b>Melding fra ${lastMsg.sender}</b><br>${lastMsg.text}`);
+              if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification(`NåsØst – ${lastMsg.sender}`, { body: lastMsg.text });
+              }
             }
           }
         }
@@ -538,7 +543,25 @@
     openSheet('Værmelding (Yr / MET)', rows);
   };
 
+  function updateChatBadge() {
+    const fab = document.getElementById('chat-fab');
+    const badge = document.getElementById('chat-badge');
+    const showFab = state.showLiveData && (state.team.enabled || state.unreadChatCount > 0);
+    fab.classList.toggle('hidden', !showFab);
+    badge.classList.toggle('hidden', state.unreadChatCount <= 0);
+    badge.textContent = String(Math.min(state.unreadChatCount, 99));
+  }
+  updateChatBadge();
+
+  document.getElementById('chat-fab').onclick = () => {
+    state.unreadChatCount = 0;
+    updateChatBadge();
+    document.getElementById('nav-team').click();
+  };
+
   document.getElementById('nav-team').onclick = () => {
+    state.unreadChatCount = 0;
+    updateChatBadge();
     const chatsHtml = state.teamChats.slice(-6).map((c) => `<div class="list-item"><div><strong>${c.sender}</strong><br>${c.text}</div></div>`).join('');
     openSheet('Jaktlag – Live posisjon & chat', `
       <input id="tm-name" class="input" placeholder="Ditt navn (f.eks. Nils)" value="${state.team.name || ''}">

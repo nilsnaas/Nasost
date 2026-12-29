@@ -222,4 +222,52 @@ object KartverketTileSources {
             }
         }
     }
+
+    /**
+     * Transparent WMS overlay for Norwegian forest roads and tractor trails
+     * (https://wms.geonorge.no/skwms1/wms.traktorveg_skogsbilveger).
+     */
+    fun createForestRoadsWmsTileSource(): OnlineTileSourceBase {
+        return object : OnlineTileSourceBase(
+            "geonorge_forest_roads",
+            10,
+            19,
+            256,
+            ".png",
+            arrayOf("https://wms.geonorge.no/skwms1/wms.traktorveg_skogsbilveger"),
+            "© Geonorge / Landbruksdirektoratet",
+        ) {
+            override fun getTileURLString(pMapTileIndex: Long): String {
+                val z = MapTileIndex.getZoom(pMapTileIndex)
+                val x = MapTileIndex.getX(pMapTileIndex)
+                val y = MapTileIndex.getY(pMapTileIndex)
+
+                val mapSize = 2.0 * WEB_MERCATOR_HALF_WORLD
+                val tileSize = mapSize / (1 shl z).toDouble()
+                val minX = -WEB_MERCATOR_HALF_WORLD + x * tileSize
+                val maxX = -WEB_MERCATOR_HALF_WORLD + (x + 1) * tileSize
+                val maxY = WEB_MERCATOR_HALF_WORLD - y * tileSize
+                val minY = WEB_MERCATOR_HALF_WORLD - (y + 1) * tileSize
+
+                val bbox = String.format(
+                    Locale.US,
+                    "%.4f,%.4f,%.4f,%.4f",
+                    minX,
+                    minY,
+                    maxX,
+                    maxY,
+                )
+
+                return "https://wms.geonorge.no/skwms1/wms.traktorveg_skogsbilveger" +
+                    "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap" +
+                    "&LAYERS=skogsbilveg,traktorveg_sti" +
+                    "&STYLES=" +
+                    "&SRS=EPSG:3857" +
+                    "&BBOX=$bbox" +
+                    "&WIDTH=256&HEIGHT=256" +
+                    "&FORMAT=image/png" +
+                    "&TRANSPARENT=TRUE"
+            }
+        }
+    }
 }

@@ -243,6 +243,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var wmsOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var stedsnavnOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var contoursOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
+    var forestRoadsOverlayRef by remember { mutableStateOf<TilesOverlay?>(null) }
     var terrainPolygonsRef by remember { mutableStateOf<List<Polygon>>(emptyList()) }
     var selectedPolygonRef by remember { mutableStateOf<Polygon?>(null) }
     var postOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
@@ -329,6 +330,26 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             }
             map.overlays.add(0, overlay)
             contoursOverlayRef = overlay
+        }
+        map.invalidate()
+    }
+
+    // Show forest roads and tractor trails (skogsbilveg, traktorveg_sti)
+    LaunchedEffect(state.showForestRoads, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        forestRoadsOverlayRef?.let { map.overlays.remove(it) }
+        forestRoadsOverlayRef = null
+
+        if (state.showForestRoads) {
+            val roadSource = KartverketTileSources.createForestRoadsWmsTileSource()
+            val tileProvider = MapTileProviderBasic(context, roadSource)
+            val overlay = TilesOverlay(tileProvider, context).apply {
+                loadingBackgroundColor = AndroidColor.TRANSPARENT
+                loadingLineColor = AndroidColor.TRANSPARENT
+            }
+            val insertIndex = if (wmsOverlayRef != null) 1 else 0
+            map.overlays.add(insertIndex.coerceAtMost(map.overlays.size), overlay)
+            forestRoadsOverlayRef = overlay
         }
         map.invalidate()
     }
@@ -926,6 +947,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onTogglePoints = viewModel::setShowBoundaryPoints,
                 onTogglePlaceNamesOnFlyfoto = viewModel::setShowPlaceNamesOnFlyfoto,
                 onToggleContoursOnFlyfoto = viewModel::setShowContoursOnFlyfoto,
+                onToggleForestRoads = viewModel::setShowForestRoads,
                 onToggleScentCone = viewModel::setShowScentCone,
                 onToggleDistanceRings = viewModel::setShowDistanceRings,
                 onCenterOnTerrain = {
@@ -1524,6 +1546,7 @@ private fun LayersSheetContent(
     onTogglePoints: (Boolean) -> Unit,
     onTogglePlaceNamesOnFlyfoto: (Boolean) -> Unit,
     onToggleContoursOnFlyfoto: (Boolean) -> Unit,
+    onToggleForestRoads: (Boolean) -> Unit,
     onToggleScentCone: (Boolean) -> Unit,
     onToggleDistanceRings: (Boolean) -> Unit,
     onCenterOnTerrain: () -> Unit,
@@ -1572,6 +1595,7 @@ private fun LayersSheetContent(
         LayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
         LayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
         LayerToggleRow("Høydekoter på flyfoto", state.showContoursOnFlyfoto, onToggleContoursOnFlyfoto)
+        LayerToggleRow("Skogsbilveier og traktorveier", state.showForestRoads, onToggleForestRoads)
         LayerToggleRow("Vitringskjegle (vind/lukt)", state.showScentCone, onToggleScentCone)
         LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
 

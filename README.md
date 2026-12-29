@@ -10,10 +10,10 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 - **Live GPS & eiendomsoppslag:** Viser hvilket gnr/bnr du står på via `api.kartverket.no/eiendom/v1/punkt`, og lar deg trykke på kartet for å slå opp eiendom og teigpolygon.
 - **Søk:** Søk etter stedsnavn, adresse (`ws.geonorge.no`) eller `gnr/bnr` (f.eks. `4016 7/5` eller `7/5`).
 - **Jaktposter, skuddplass & sikkerhetssoner:**
-  - Lagre *Jaktpost* (med valgfri 90° trygg skuddsektor), *Skuddplass* (med fluktretning-pil), *Sikkerhetssone* (150 m rød sone), *Grensepunkt*, *Observasjon* og *Parkering*.
+  - Lagre *Jaktpost* (med valgfri 90° trygg skuddsektor), *Skuddplass* (med fluktretning-pil), *Sikkerhetssone* (150 m rød sone), *Grensepunkt*, *Observasjon* og *Parkering* med egne fargekodede ikoner.
   - Eksporter og importer poster som `.json`-fil for enkel deling med jaktlaget.
-- **Avstandsmåler & kompasspeiling:** Mål avstand i meter/km og retning i grader mellom punkter eller fra din GPS-posisjon.
-- **Vind & vær (Yr / MET):** Viser vindretning, vindstyrke (`m/s`) og temperatur fra `api.met.no`.
+- **Avstandsmåler, avstandsringer & målestokk:** Mål avstand i meter/km og retning i grader, slå på konsentriske avstandsringer (`75 m`, `150 m`, `300 m`, `400 m`) rundt din posisjon, og se målestokk rett på kartet.
+- **Vind, vær & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur fra `api.met.no`, samt en valgfri vitringskjegle (`350 m`) som viser hvor lukten bærer fra din posisjon.
 - **Live posisjon for jaktlaget:** Valgfri posisjonsdeling med felles lagkode via `ntfy.sh`.
 - **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for terrengvarsel (vibrasjon), batterisparing på post og rødt skumringsfilter.
 

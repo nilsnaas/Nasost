@@ -15,9 +15,9 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
   - Eksporter og importer poster som `.json`-fil for enkel deling med jaktlaget.
 - **Avstandsmåler, avstandsringer, eget spor & målestokk:** Mål avstand i meter/km og retning i grader, slå på konsentriske avstandsringer (`75 m`, `150 m`, `300 m`, `400 m`), se ditt eget GPS-spor i terrenget, og se målestokk rett på kartet.
 - **Vind, værmelding & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur og valgfri vitringskjegle (`350 m`) fra din posisjon. Trykk på værbrikken øverst for å åpne time-for-time værmelding (18 timer) med nedbør, vind og værtype fra `api.met.no`.
-- **Live posisjon & chat for jaktlaget:** Valgfri posisjonsdeling og lag-chat med felles lagkode via `ntfy.sh`, samt bryter for å slå av all live-data på kartet.
-- **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for *Vis live-data*, *Vis terrengstatus (innenfor/utenfor)*, terrengvarsel (vibrasjon), batterisparing på post og rødt skumringsfilter.
-- **iPhone / Web-versjon (PWA):** I mappen `docs/` ligger en komplett nettløsning for iPhone-jegere (GitHub Pages: `https://nilsnaas.github.io/Nasost/`), som deler samme Kartverket-kart, LiDAR-traktorveier, Yr-vær og `ntfy.sh`-jaktlagssynk/chat som Android-appen.
+- **Live posisjon & chat for jaktlaget (Cloudflare Worker + KV):** Valgfri posisjonsdeling og lag-chat (7 dagers historikk, bilde fra mobilkamera med fullskjerm/rotering, varsel ved ny melding og admin-tømming) med felles lagkode mellom Android og iPhone. GPS-oppdateringer sendes smart (hvert 60. sek ved bevegelse > 15 m, eller hvert 3. min i ro) for å spare batteri og KV-kvote, og det finnes bryter for å slå av all live-data.
+- **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for *Vis live-data*, *Vis terrengstatus (innenfor/utenfor)*, terrengvarsel (vibrasjon), *Varsle ved ny lag-melding*, batterisparing på post og rødt skumringsfilter.
+- **iPhone / Web-versjon (PWA):** I mappen `docs/` ligger en komplett nettløsning for iPhone-jegere (GitHub Pages: `https://nilsnaas.github.io/Nasost/`), som deler samme Kartverket-kart, LiDAR-traktorveier, Yr-vær og Cloudflare Worker-synk/chat som Android-appen.
 
 ## Bygging
 

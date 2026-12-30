@@ -855,7 +855,27 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteHuntingPost(id: String) {
         val updated = _uiState.value.huntingPosts.filterNot { it.id == id }
         repository.savePosts(updated)
-        _uiState.update { it.copy(huntingPosts = updated) }
+        _uiState.update { it.copy(huntingPosts = updated, statusMessage = "Punkt slettet") }
+    }
+
+    fun clearAlertPosts() {
+        val current = _uiState.value.huntingPosts
+        val updated = current.filterNot { isAlertPost(it) }
+        val removed = current.size - updated.size
+        repository.savePosts(updated)
+        _uiState.update {
+            it.copy(
+                huntingPosts = updated,
+                statusMessage = if (removed > 0) "Fjernet $removed SOS/varsel-punkt" else "Ingen SOS/varsel-punkt å fjerne",
+            )
+        }
+    }
+
+    companion object {
+        fun isAlertPost(post: HuntingPost): Boolean =
+            post.name.contains("SKUTT / HJELP", ignoreCase = true) ||
+                post.name.contains("ETTERSØK", ignoreCase = true) ||
+                post.name.contains("SOS", ignoreCase = true)
     }
 
     fun exportPostsFile(): File = repository.exportPostsToCacheFile(_uiState.value.huntingPosts)

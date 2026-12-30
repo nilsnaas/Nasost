@@ -324,6 +324,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var showTeamSheet by remember { mutableStateOf(false) }
     var showWeatherSheet by remember { mutableStateOf(false) }
     var showQuickActionSheet by remember { mutableStateOf(false) }
+    var selectedPostForAction by remember { mutableStateOf<HuntingPost?>(null) }
     var pendingPostLocation by remember { mutableStateOf<Pair<GeoPoint, String>?>(null) }
     var showOfflineDialog by remember { mutableStateOf(false) }
     var compassHeadingDeg by remember { mutableFloatStateOf(0f) }
@@ -583,6 +584,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     .filter { it.isNotBlank() }
                     .joinToString(" • ")
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setOnMarkerClickListener { _, _ ->
+                    selectedPostForAction = post
+                    true
+                }
             }
             newOverlays.add(marker)
         }
@@ -1625,6 +1630,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     )
                 },
                 onDeletePost = viewModel::deleteHuntingPost,
+                onClearAlertPosts = viewModel::clearAlertPosts,
                 onExportAll = {
                     val file = viewModel.exportPostsFile()
                     val uri = FileProvider.getUriForFile(
@@ -1719,8 +1725,68 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     showQuickActionSheet = false
                     viewModel.sendQuickAlert("ETTERSØK STARTET")
                 },
+                alertPostCount = state.huntingPosts.count { NasOstViewModel.isAlertPost(it) },
+                onClearAlerts = {
+                    showQuickActionSheet = false
+                    viewModel.clearAlertPosts()
+                },
             )
         }
+    }
+
+    selectedPostForAction?.let { post ->
+        AlertDialog(
+            onDismissRequest = { selectedPostForAction = null },
+            title = { Text("${post.category.label}: ${post.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (post.propertyLabel.isNotBlank()) {
+                        Text("Eiendom: ${post.propertyLabel}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (post.note.isNotBlank()) {
+                        Text(post.note, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%.5f, %.5f", post.lat, post.lon),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteHuntingPost(post.id)
+                        selectedPostForAction = null
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                    ),
+                ) {
+                    Text("Slett punkt")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            shareCoordinates(
+                                context = context,
+                                title = "${post.category.label}: ${post.name}",
+                                lat = post.lat,
+                                lon = post.lon,
+                            )
+                            selectedPostForAction = null
+                        },
+                    ) {
+                        Text("Del")
+                    }
+                    TextButton(onClick = { selectedPostForAction = null }) {
+                        Text("Lukk")
+                    }
+                }
+            },
+        )
     }
 
     pendingPostLocation?.let { (point, propLabel) ->
@@ -2504,6 +2570,8 @@ private fun QuickActionSheetContent(
     onNewPostAtMapCenter: () -> Unit,
     onQuickShotHelp: () -> Unit,
     onQuickTracking: () -> Unit,
+    alertPostCount: Int = 0,
+    onClearAlerts: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -2547,6 +2615,16 @@ private fun QuickActionSheetContent(
                 modifier = Modifier.weight(1f),
             ) {
                 Text("Ettersøk", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (alertPostCount > 0) {
+            OutlinedButton(
+                onClick = onClearAlerts,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFB91C1C))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Fjern SOS / varsel-punkter ($alertPostCount)", color = Color(0xFFB91C1C))
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -3263,6 +3341,7 @@ private fun HuntingPostsSheetContent(
     onGoToPost: (HuntingPost) -> Unit,
     onSharePost: (HuntingPost) -> Unit,
     onDeletePost: (String) -> Unit,
+    onClearAlertPosts: () -> Unit,
     onExportAll: () -> Unit,
     onImportFile: () -> Unit,
     onSyncToCloud: () -> Unit,
@@ -3319,6 +3398,18 @@ private fun HuntingPostsSheetContent(
                 modifier = Modifier.weight(1f),
             ) {
                 Text("GPX-spor")
+            }
+        }
+
+        val alertCount = posts.count { NasOstViewModel.isAlertPost(it) }
+        if (alertCount > 0) {
+            OutlinedButton(
+                onClick = onClearAlertPosts,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFB91C1C))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Fjern SOS / varsel-punkter ($alertCount)", color = Color(0xFFB91C1C))
             }
         }
 

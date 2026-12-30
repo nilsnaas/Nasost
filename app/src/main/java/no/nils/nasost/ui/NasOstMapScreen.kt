@@ -951,12 +951,12 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(Color(0xFF102015)),
                         contentAlignment = Alignment.Center,
@@ -964,38 +964,39 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         Text(
                             text = "NØ",
                             color = hudGreenAccent,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Nåsøst",
                             color = Color.White,
-                            fontSize = 17.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "Jaktkart",
                             color = Color(0xFFA7B8AC),
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             maxLines = 1,
                         )
                     }
 
                     IconButton(
                         onClick = { showSearchSheet = true },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Søk sted eller gnr/bnr",
                             tint = Color.White,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
 
@@ -1009,7 +1010,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     HudCompassDial(
                         headingDeg = compassHeadingDeg,
@@ -1042,105 +1043,102 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     ),
                     shadowElevation = 8.dp,
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .clickable {
+                                val lat = state.currentGpsLat
+                                val lon = state.currentGpsLon
+                                if (lat != null && lon != null) {
+                                    viewModel.lookupCurrentGpsProperty(lat, lon)
+                                }
+                            },
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        // Left: Terrain status pill
                         if (state.showTerrainStatusBanner) {
-                            when (val status = state.terrainStatus) {
-                                is TerrainStatus.Inside -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0xFF1F4B2C),
-                                        border = BorderStroke(1.dp, Color(0x664ADE80)),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                // Left: Terrain status pill
+                                when (val status = state.terrainStatus) {
+                                    is TerrainStatus.Inside -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0xFF1F4B2C),
+                                            border = BorderStroke(1.dp, Color(0x664ADE80)),
+                                            modifier = Modifier.weight(1f, fill = false),
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(hudGreenAccent),
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(hudGreenAccent),
+                                                )
+                                                Text(
+                                                    text = "Innenfor jaktterreng (${status.matrikkelnummer})",
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    is TerrainStatus.Outside -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0xFFDC2626),
+                                            border = BorderStroke(1.dp, Color(0x88FECACA)),
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Warning,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                                Text(
+                                                    text = "Utenfor jaktterreng",
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    TerrainStatus.Unknown -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = hudInnerBgColor,
+                                        ) {
                                             Text(
-                                                text = "Innenfor jaktterreng (${status.matrikkelnummer})",
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                text = if (hasLocationPermission) "Søker terrengstatus…" else "GPS ikke aktiv",
+                                                color = Color(0xFFD1D5DB),
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                             )
                                         }
                                     }
                                 }
-                                is TerrainStatus.Outside -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0xFFDC2626),
-                                        border = BorderStroke(1.dp, Color(0x88FECACA)),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Warning,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Text(
-                                                text = "Utenfor jaktterreng",
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                                TerrainStatus.Unknown -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = hudInnerBgColor,
-                                    ) {
-                                        Text(
-                                            text = if (hasLocationPermission) "Søker terrengstatus…" else "GPS ikke aktiv",
-                                            color = Color(0xFFD1D5DB),
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.width(4.dp))
-                        }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
 
-                        // Right: Distance to boundary + "Du står på: ..."
-                        Column(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clickable {
-                                    val lat = state.currentGpsLat
-                                    val lon = state.currentGpsLon
-                                    if (lat != null && lon != null) {
-                                        viewModel.lookupCurrentGpsProperty(lat, lon)
-                                    }
-                                },
-                            horizontalAlignment = Alignment.End,
-                        ) {
-                            if (state.showTerrainStatusBanner) {
+                                // Right: Distance to boundary
                                 when (val status = state.terrainStatus) {
                                     is TerrainStatus.Inside -> {
                                         Row(
@@ -1156,9 +1154,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                                             Text(
                                                 text = "${status.distanceToBoundaryMeters} m til grense",
                                                 color = hudAmberAccent,
-                                                fontSize = 12.sp,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -1176,42 +1175,43 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                                             Text(
                                                 text = "${status.distanceToTerrainMeters} m fra grense",
                                                 color = Color.White,
-                                                fontSize = 12.sp,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
                                     TerrainStatus.Unknown -> Unit
                                 }
                             }
+                        }
 
-                            if (state.showLiveData && state.showCurrentPropertyLine) {
-                                val prop = state.currentProperty
-                                val altSuffix = state.currentAltitudeMeters?.let { " • $it moh." }.orEmpty()
-                                val lineText = when {
-                                    prop != null -> "Du står på: ${prop.fullLabel}$altSuffix"
-                                    state.terrainStatus is TerrainStatus.Inside -> {
-                                        val inside = state.terrainStatus as TerrainStatus.Inside
-                                        "Du står på: Nåsøst ${inside.matrikkelnummer}$altSuffix"
-                                    }
-                                    state.currentGpsLat != null -> String.format(
-                                        Locale.US,
-                                        "GPS: %.4f, %.4f$altSuffix",
-                                        state.currentGpsLat,
-                                        state.currentGpsLon,
-                                    )
-                                    hasLocationPermission -> "Søker etter GPS…"
-                                    else -> "Trykk på kartet"
+                        if (state.showLiveData && state.showCurrentPropertyLine) {
+                            val prop = state.currentProperty
+                            val altSuffix = state.currentAltitudeMeters?.let { " • $it moh." }.orEmpty()
+                            val lineText = when {
+                                prop != null -> "Du står på: ${prop.fullLabel}$altSuffix"
+                                state.terrainStatus is TerrainStatus.Inside -> {
+                                    val inside = state.terrainStatus as TerrainStatus.Inside
+                                    "Du står på: Nåsøst ${inside.matrikkelnummer}$altSuffix"
                                 }
-                                Text(
-                                    text = lineText,
-                                    color = Color(0xFFD1D5DB),
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                state.currentGpsLat != null -> String.format(
+                                    Locale.US,
+                                    "GPS: %.4f, %.4f$altSuffix",
+                                    state.currentGpsLat,
+                                    state.currentGpsLon,
                                 )
+                                hasLocationPermission -> "Søker etter GPS…"
+                                else -> "Trykk på kartet for eiendom"
                             }
+                            Text(
+                                text = lineText,
+                                color = Color(0xFFD1D5DB),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -1945,7 +1945,13 @@ private fun CockpitTelemetryPanel(
                             else -> "NV"
                         }
                         Box(
-                            modifier = Modifier.size(82.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                        Box(
+                            modifier = Modifier.size(72.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1997,6 +2003,7 @@ private fun CockpitTelemetryPanel(
                                 )
                             }
                         }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2043,10 +2050,10 @@ private fun CockpitTelemetryPanel(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(84.dp),
+                                .weight(1f),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Canvas(modifier = Modifier.size(96.dp)) {
+                            Canvas(modifier = Modifier.size(86.dp)) {
                                 val strokePx = 6.dp.toPx()
                                 val arcSize = androidx.compose.ui.geometry.Size(
                                     size.width - strokePx,
@@ -2131,9 +2138,9 @@ private fun CockpitTelemetryPanel(
                         }
 
                         val terrainText = when (status) {
-                            is TerrainStatus.Inside -> "Innenfor jaktterreng (${status.matrikkelnummer})"
-                            is TerrainStatus.Outside -> "Utenfor NåsØst-terrenget"
-                            TerrainStatus.Unknown -> "Søker terrengstatus…"
+                            is TerrainStatus.Inside -> "Innenfor (${status.matrikkelnummer})"
+                            is TerrainStatus.Outside -> "Utenfor terreng"
+                            TerrainStatus.Unknown -> "Søker terreng…"
                         }
                         Text(
                             text = terrainText,
@@ -2150,7 +2157,7 @@ private fun CockpitTelemetryPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(74.dp),
+                    .height(80.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Card 3: Jaktlag active & connection
@@ -2186,12 +2193,25 @@ private fun CockpitTelemetryPanel(
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(greenAccent))
-                            Text("$onPostCount på post", color = Color(0xFFD1D5DB), fontSize = 10.sp)
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(amberAccent))
-                            Text("$movingCount i bevegelse", color = Color(0xFFD1D5DB), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(greenAccent))
+                            Text(
+                                "$onPostCount post",
+                                color = Color(0xFFD1D5DB),
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(amberAccent))
+                            Text(
+                                "$movingCount beveg.",
+                                color = Color(0xFFD1D5DB),
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2271,9 +2291,10 @@ private fun CockpitTelemetryPanel(
                             Text(
                                 text = "START SPORING /\nNY POST",
                                 color = Color.White,
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                lineHeight = 13.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 2,
                             )
                         }
                     }
@@ -2349,7 +2370,7 @@ private fun BottomBarIcon(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
@@ -2380,7 +2401,10 @@ private fun BottomBarIcon(
         Text(
             text = label,
             color = if (highlighted) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.85f),
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -2686,30 +2710,34 @@ private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            YrBadge()
+            YrBadge(modifier = Modifier.size(17.dp))
             Text(
                 text = String.format(Locale.US, "%.1f m/s", wind.speedMs),
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
             )
             Icon(
                 imageVector = Icons.Default.Navigation,
                 contentDescription = "Værmelding fra Yr",
                 modifier = Modifier
-                    .size(13.dp)
+                    .size(12.dp)
                     .rotate(wind.blowingToDeg),
                 tint = Color(0xFFD1D5DB),
             )
             Text(
-                text = String.format(Locale.US, "%.0f°C", wind.temperatureC),
-                fontSize = 12.sp,
+                text = String.format(Locale.US, "%.0f°", wind.temperatureC),
+                fontSize = 11.sp,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

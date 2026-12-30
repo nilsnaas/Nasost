@@ -330,16 +330,28 @@
   }
   renderPosts();
 
-  // Team sync (ntfy.sh)
+  let lastPosPublishMs = 0;
+  let lastPubLat = null;
+  let lastPubLon = null;
+
+  // Team sync (Cloudflare KV relay)
   async function syncTeam() {
     if (!state.showLiveData || !state.team.enabled || !state.team.code) return;
     const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
     if (state.gps && state.team.name) {
-      fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
-        method: 'POST',
-        headers: { 'Title': 'NasOstPos' },
-        body: JSON.stringify({ name: state.team.name, lat: state.gps.lat, lon: state.gps.lon, updatedAtMillis: Date.now() }),
-      }).catch(() => {});
+      const now = Date.now();
+      const elapsed = now - lastPosPublishMs;
+      const moved = lastPubLat === null || map.distance([lastPubLat, lastPubLon], [state.gps.lat, state.gps.lon]) >= 15;
+      if (elapsed >= 180000 || (elapsed >= 60000 && moved)) {
+        lastPosPublishMs = now;
+        lastPubLat = state.gps.lat;
+        lastPubLon = state.gps.lon;
+        fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
+          method: 'POST',
+          headers: { 'Title': 'NasOstPos' },
+          body: JSON.stringify({ name: state.team.name, lat: state.gps.lat, lon: state.gps.lon, updatedAtMillis: now }),
+        }).catch(() => {});
+      }
     }
     try {
       const r = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}/json?poll=1&since=6h`);
@@ -402,7 +414,7 @@
     } catch {}
   }
   syncTeam();
-  setInterval(syncTeam, 20000);
+  setInterval(syncTeam, 25000);
 
   // Map click: measure or property lookup
   map.on('click', async (e) => {

@@ -102,6 +102,9 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     private var lastOutOfBoundsVibrationMs = 0L
     private var lastSeenChatMillis = System.currentTimeMillis()
     private var initializedChatBaseline = false
+    private var lastPosPublishMs = 0L
+    private var lastPublishedLat: Double? = null
+    private var lastPublishedLon: Double? = null
 
     private val _uiState = MutableStateFlow(
         NasOstUiState(
@@ -128,8 +131,9 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 if (s.showLiveData && s.teamSyncEnabled && s.teamCode.isNotBlank()) {
                     val lat = s.currentGpsLat
                     val lon = s.currentGpsLon
-                    if (lat != null && lon != null && s.memberName.isNotBlank()) {
+                    if (lat != null && lon != null && s.memberName.isNotBlank() && shouldPublishPosition(lat, lon)) {
                         teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
+                        markPositionPublished(lat, lon)
                     }
                     teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
                         .onSuccess { (members, chats) ->
@@ -139,7 +143,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                             }
                         }
                 }
-                delay(20_000L)
+                delay(25_000L)
             }
         }
     }
@@ -297,6 +301,24 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         if (enabled && cleanCode.isNotBlank()) {
             refreshTeamNow()
         }
+    }
+
+    private fun shouldPublishPosition(lat: Double, lon: Double): Boolean {
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastPosPublishMs
+        if (elapsed >= 180_000L) return true
+        if (elapsed < 60_000L) return false
+        val pLat = lastPublishedLat ?: return true
+        val pLon = lastPublishedLon ?: return true
+        val res = FloatArray(1)
+        android.location.Location.distanceBetween(pLat, pLon, lat, lon, res)
+        return res[0] >= 15f
+    }
+
+    private fun markPositionPublished(lat: Double, lon: Double) {
+        lastPosPublishMs = System.currentTimeMillis()
+        lastPublishedLat = lat
+        lastPublishedLon = lon
     }
 
     fun refreshTeamNow() {

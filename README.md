@@ -8,7 +8,7 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 - **Skogsbilveier & traktorveier:** Viser både offisielle skogsbilveier/traktorveier fra Geonorge (`wms.traktorveg_skogsbilveger` – `skogsbilveg,traktorveg_sti`) og **LiDAR-detekterte traktorveier** (`app/src/main/assets/nasost_traktorveier_lidar.geojson`, fungerer 100 % offline).
 - **Eiendomsgrenser (Matrikkel WMS):** Transparent overlegg fra `wms.geonorge.no/skwms1/wms.matrikkel` med brytere for eiendomsgrenser (`eiendomsgrense`), gnr/bnr-nummer (`eiendoms_id`) og grensepunkter (`grensepunkt`).
 - **NåsØst jaktterreng (Drangedal 4016):** Fremhever teigene for `4016-7/5 + +` (Nils) og `4016-7/6` (Gunnar) med egne brytere (lagret offline i `app/src/main/assets/nasost_jaktterreng.json`) og varsler med rødt banner og vibrasjon dersom du går utenfor terrenget.
-- **Live GPS & eiendomsoppslag:** Viser hvilket gnr/bnr du står på via `api.kartverket.no/eiendom/v1/punkt`, og lar deg trykke på kartet for å slå opp eiendom og teigpolygon.
+- **Live GPS & eiendomsoppslag:** Viser hvilket gnr/bnr du står på via `api.kartverket.no/eiendom/v1/punkt` med offline-fallback mot lokale NåsØst-teiger, og lar deg trykke på kartet for å slå opp eiendom og teigpolygon. Kan skjules helt via *Vis posisjonslinje (Du står på…)* i Innstillinger.
 - **Søk:** Søk etter stedsnavn, adresse (`ws.geonorge.no`) eller `gnr/bnr` (f.eks. `4016 7/5` eller `7/5`).
 - **Jaktposter, skuddplass, vilt & sikkerhetssoner:**
   - Lagre *Jaktpost* (med valgfri 90° trygg skuddsektor), *Skuddplass* (med fluktretning-pil), *Observert vilt*, *Skutt vilt*, *Rovdyr / ulv*, *Sikkerhetssone* (150 m rød sone), *Grensepunkt*, *Observasjon* og *Parkering* med egne fargekodede ikoner og valgfrie navne-etiketter på kartet.
@@ -17,10 +17,11 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 - **Vind, værmelding, soltider & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur, soloppgang/solnedgang (`sunrise/3.0`) og valgfri vitringskjegle (`350 m`) fra din posisjon.
 - **Live posisjon, status, hund (Traccar) & chat (Cloudflare Worker + KV):** Valgfri posisjonsdeling med jegerstatus (*På post*, *Går på los*, *Pause / ferdig*), 1-trykks *Skutt / Hjelp* og *Ettersøk*-varsel, Traccar 4G-hundesporing med los-indikator, og lag-chat (7 dagers historikk, bilde fra mobilkamera med fullskjerm/rotering, varsel ved ny melding og admin-tømming).
 - **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for *Vis live-data*, *Vis posisjonslinje (Du står på…)*, *Vis terrengstatus (innenfor/utenfor)*, terrengvarsel (vibrasjon), *Varsle ved ny lag-melding*, batterisparing på post og rødt skumringsfilter.
-- **iPhone / Web-versjon (PWA):** I mappen `docs/` ligger en komplett nettløsning for iPhone-jegere (GitHub Pages: `https://nilsnaas.github.io/Nasost/`), som deler samme Kartverket-kart, LiDAR-traktorveier, Yr-vær og Cloudflare Worker-synk/chat som Android-appen.
+- **iPhone / Web-versjon (PWA v3):** I mappen `docs/` ligger en komplett nettløsning for iPhone-jegere (GitHub Pages: `https://nilsnaas.github.io/Nasost/`), som deler Kartverket-kart, LiDAR-traktorveier, Yr-vær + soltider (`sunrise/3.0`), Cloudflare Worker-synk/chat, felles sky-poster, jegerstatus, *Skutt / Hjelp* & *Ettersøk*-varsler, 150 m sikkerhetssirkler, 90° trygg skuddsektor, fluktretning-pil på skuddplass og teig-fallback med Android-appen.
 
 ## Bygging
 
+- **Versjon:** `3.0` (`versionCode = 21`)
 - **Pakkenavn (`applicationId`):** `no.nils.nasost`
 - **Minimum / Target SDK:** Android 8.0 (API 26) / API 36
 

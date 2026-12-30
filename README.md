@@ -21,7 +21,7 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 
 ## Bygging
 
-- **Versjon:** `3.1` (`versionCode = 22`)
+- **Versjon:** `3.2` (`versionCode = 23`)
 - **Pakkenavn (`applicationId`):** `no.nils.nasost`
 - **Minimum / Target SDK:** Android 8.0 (API 26) / API 36
 

@@ -112,6 +112,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -817,9 +818,38 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
     }
 
+    val isCockpit = state.hudLayout == HudLayout.COCKPIT_TELEMETRY
+    val centerOnMyGps: () -> Unit = {
+        if (!hasLocationPermission) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        } else {
+            viewModel.setFollowGps(true)
+            myLocationOverlayRef?.enableMyLocation()
+            myLocationOverlayRef?.enableFollowLocation()
+            val overlayLoc = myLocationOverlayRef?.myLocation
+            val lat = state.currentGpsLat ?: overlayLoc?.latitude
+            val lon = state.currentGpsLon ?: overlayLoc?.longitude
+            if (lat != null && lon != null) {
+                mapViewRef?.controller?.animateTo(GeoPoint(lat, lon), 15.5, 500L)
+                viewModel.updateGpsLocation(lat, lon, lookupProperty = true)
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(if (isCockpit) 0.54f else 1f)
+                    .fillMaxWidth(),
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 MapView(ctx).apply {
                     setMultiTouchControls(true)
@@ -897,7 +927,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         val hudAmberAccent = Color(0xFFFBBF24)
         val hudOrangeFab = Color(0xFFF97316)
 
-        // Top HUD: Header card (NØ, Nåsøst/Jaktkart, Search, Yr weather pill, Compass dial) + Status card
+        // Top HUD & floating overlays (Fullscreen HUD vs Cockpit top map overlays)
+        if (!isCockpit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1339,8 +1370,104 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 )
             }
         }
+        } else {
+            // Cockpit mode: compact map overlays on top half
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = hudBgColor,
+                border = BorderStroke(1.dp, hudBorderColor),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = 12.dp, top = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { showSearchSheet = true },
+            ) {
+                Text(
+                    text = "NÅSØST • JAKTKART",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(end = 12.dp, top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SmallFloatingActionButton(
+                    onClick = { showLayersSheet = true },
+                    shape = CircleShape,
+                    containerColor = hudBgColor,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.Layers, contentDescription = "Kartlag")
+                }
+                SmallFloatingActionButton(
+                    onClick = { viewModel.toggleMeasureMode() },
+                    shape = CircleShape,
+                    containerColor = if (state.isMeasuring) hudOrangeFab else hudBgColor,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.Straighten, contentDescription = "Mål avstand")
+                }
+                SmallFloatingActionButton(
+                    onClick = { showOfflineDialog = true },
+                    shape = CircleShape,
+                    containerColor = hudBgColor,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.CloudDownload, contentDescription = "Offline-kart")
+                }
+            }
+
+            if (state.showLiveData && state.showCurrentPropertyLine) {
+                val prop = state.currentProperty
+                val hereLabel = when {
+                    prop != null -> "DU ER HER • ${prop.shortLabel}"
+                    state.terrainStatus is TerrainStatus.Inside -> {
+                        val inside = state.terrainStatus as TerrainStatus.Inside
+                        "DU ER HER • ${inside.matrikkelnummer}"
+                    }
+                    else -> null
+                }
+                if (hereLabel != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = hudBgColor,
+                        border = BorderStroke(1.dp, hudBorderColor),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        Text(
+                            text = hereLabel,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 10.dp),
+            ) {
+                HudScaleBar(zoomLevel = mapZoomLevel, latitude = mapCenterLat)
+            }
+        }
 
         // Measurement card (priority over property card when measuring)
+        val cardBottomPad = if (isCockpit) 12.dp else 78.dp
         if (state.isMeasuring) {
             MeasureCard(
                 points = state.measurePoints,
@@ -1349,8 +1476,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 78.dp),
+                    .let { if (isCockpit) it else it.navigationBarsPadding() }
+                    .padding(start = 12.dp, end = 12.dp, bottom = cardBottomPad),
                 onAddGpsStart = { lat, lon -> viewModel.addMeasurePoint(lat, lon) },
                 onClear = { viewModel.clearMeasurePoints() },
                 onClose = { viewModel.toggleMeasureMode() },
@@ -1361,8 +1488,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     property = prop,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 78.dp),
+                        .let { if (isCockpit) it else it.navigationBarsPadding() }
+                        .padding(start = 12.dp, end = 12.dp, bottom = cardBottomPad),
                     onClose = { viewModel.clearSelectedProperty() },
                     onSavePost = {
                         pendingPostLocation = GeoPoint(prop.latitude, prop.longitude) to prop.shortLabel
@@ -1378,6 +1505,30 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 )
             }
         }
+        } // end map Box
+
+        if (isCockpit) {
+            CockpitTelemetryPanel(
+                state = state,
+                headingDeg = compassHeadingDeg,
+                modifier = Modifier
+                    .weight(0.46f)
+                    .fillMaxWidth(),
+                onToggleCompassRotation = { viewModel.setCompassRotationEnabled(!state.compassRotationEnabled) },
+                onOpenWeather = { showWeatherSheet = true },
+                onOpenPosts = { showPostsSheet = true },
+                onOpenTeam = {
+                    viewModel.markChatsRead()
+                    viewModel.refreshTeamNow()
+                    showTeamSheet = true
+                },
+                onCenterGps = centerOnMyGps,
+                onOpenQuickAction = { showQuickActionSheet = true },
+                onOpenLayers = { showLayersSheet = true },
+                onOpenSettings = { showSettingsSheet = true },
+            )
+        }
+        } // end Column
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -1429,6 +1580,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         ModalBottomSheet(onDismissRequest = { showSettingsSheet = false }) {
             SettingsSheetContent(
                 state = state,
+                onSelectLayout = viewModel::setHudLayout,
                 onToggleLiveData = viewModel::setShowLiveData,
                 onToggleCurrentPropertyLine = viewModel::setShowCurrentPropertyLine,
                 onToggleTerrainStatusBanner = viewModel::setShowTerrainStatusBanner,
@@ -1436,6 +1588,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleChatNotifications = viewModel::setChatNotificationsEnabled,
                 onToggleBatterySaver = viewModel::setBatterySaverOnPost,
                 onToggleTwilight = viewModel::setTwilightMode,
+                onResetDefaults = viewModel::resetLayoutDefaults,
             )
         }
     }
@@ -1597,6 +1750,524 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             mapView = mapViewRef,
             onDismiss = { showOfflineDialog = false },
         )
+    }
+}
+
+@Composable
+private fun CockpitTelemetryPanel(
+    state: NasOstUiState,
+    headingDeg: Float,
+    modifier: Modifier = Modifier,
+    onToggleCompassRotation: () -> Unit,
+    onOpenWeather: () -> Unit,
+    onOpenPosts: () -> Unit,
+    onOpenTeam: () -> Unit,
+    onCenterGps: () -> Unit,
+    onOpenQuickAction: () -> Unit,
+    onOpenLayers: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val panelBg = Color(0xFF101812)
+    val cardBg = Color(0xFF18231B)
+    val cardBorder = Color(0x24FFFFFF)
+    val greenAccent = Color(0xFF4ADE80)
+    val amberAccent = Color(0xFFF59E0B)
+    val orangeBg = Color(0xFFF97316)
+
+    Surface(
+        modifier = modifier,
+        color = panelBg,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Top handle & title
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(34.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(greenAccent.copy(alpha = 0.7f)),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "AKTIV JAKTMODUS • LIVE TELEMETRI",
+                    color = Color(0xFF9CA3AF),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
+            }
+
+            // Row 1: Compass/Weather Card + Boundary Arc Gauge Card
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Card 1: Compass + Yr Wind + Temp + Altitude
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onToggleCompassRotation),
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, cardBorder),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val wind = state.windInfo
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onOpenWeather)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (wind != null) {
+                                    Icon(
+                                        imageVector = Icons.Default.Navigation,
+                                        contentDescription = null,
+                                        tint = Color(0xFFD1D5DB),
+                                        modifier = Modifier
+                                            .size(11.dp)
+                                            .rotate(wind.blowingToDeg),
+                                    )
+                                }
+                                YrBadge(modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = if (wind != null) String.format(Locale.US, "%.1f m/s", wind.speedMs) else "Yr",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
+                        // Large Compass Dial
+                        val degInt = ((headingDeg.toInt() % 360) + 360) % 360
+                        val cardinal = when (((degInt + 22) / 45) % 8) {
+                            0 -> "N"
+                            1 -> "NØ"
+                            2 -> "Ø"
+                            3 -> "SØ"
+                            4 -> "S"
+                            5 -> "SV"
+                            6 -> "V"
+                            else -> "NV"
+                        }
+                        Box(
+                            modifier = Modifier.size(82.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val r = size.minDimension / 2f - 3.dp.toPx()
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                drawCircle(
+                                    color = Color(0xFF0E1510),
+                                    radius = r,
+                                    center = c,
+                                )
+                                drawCircle(
+                                    color = if (state.compassRotationEnabled) greenAccent else Color(0x44FFFFFF),
+                                    radius = r,
+                                    center = c,
+                                    style = Stroke(width = if (state.compassRotationEnabled) 2.dp.toPx() else 1.2.dp.toPx()),
+                                )
+                                for (i in 0 until 36) {
+                                    val rad = Math.toRadians((i * 10.0) - headingDeg)
+                                    val isMajor = i % 9 == 0
+                                    val innerR = r - (if (isMajor) 6.dp.toPx() else 3.dp.toPx())
+                                    drawLine(
+                                        color = if (isMajor) Color.White else Color(0x55FFFFFF),
+                                        start = Offset(c.x + innerR * sin(rad).toFloat(), c.y - innerR * cos(rad).toFloat()),
+                                        end = Offset(c.x + r * sin(rad).toFloat(), c.y - r * cos(rad).toFloat()),
+                                        strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+                                    )
+                                }
+                                val tri = Path().apply {
+                                    moveTo(c.x, 1.dp.toPx())
+                                    lineTo(c.x - 4.dp.toPx(), 7.dp.toPx())
+                                    lineTo(c.x + 4.dp.toPx(), 7.dp.toPx())
+                                    close()
+                                }
+                                drawPath(tri, color = greenAccent)
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${degInt}°",
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    lineHeight = 17.sp,
+                                )
+                                Text(
+                                    text = cardinal,
+                                    color = Color(0xFFA7B8AC),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val tempStr = state.windInfo?.let { String.format(Locale.US, "%.0f°C", it.temperatureC) } ?: "--°C"
+                            val altStr = state.currentAltitudeMeters?.let { "$it moh." } ?: "-- moh."
+                            Text(tempStr, color = Color(0xFFD1D5DB), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(altStr, color = Color(0xFFD1D5DB), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+
+                // Card 2: Boundary Arc Gauge + Terrain Status
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, cardBorder),
+                ) {
+                    val status = state.terrainStatus
+                    val distM = when (status) {
+                        is TerrainStatus.Inside -> status.distanceToBoundaryMeters
+                        is TerrainStatus.Outside -> status.distanceToTerrainMeters
+                        TerrainStatus.Unknown -> null
+                    }
+                    val isOutside = status is TerrainStatus.Outside
+                    val isClose = status is TerrainStatus.Inside && status.distanceToBoundaryMeters <= 50
+                    val gaugeColor = when {
+                        isOutside -> Color(0xFFEF4444)
+                        isClose -> amberAccent
+                        else -> greenAccent
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(84.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.size(96.dp)) {
+                                val strokePx = 6.dp.toPx()
+                                val arcSize = androidx.compose.ui.geometry.Size(
+                                    size.width - strokePx,
+                                    size.height - strokePx,
+                                )
+                                val topLeft = Offset(strokePx / 2f, strokePx / 2f + 6.dp.toPx())
+                                drawArc(
+                                    color = Color(0x28FFFFFF),
+                                    startAngle = 150f,
+                                    sweepAngle = 240f,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                                )
+                                val fraction = when {
+                                    distM == null -> 0.1f
+                                    isOutside -> 1f
+                                    else -> (1f - (distM / 200f)).coerceIn(0.15f, 0.95f)
+                                }
+                                drawArc(
+                                    color = gaugeColor,
+                                    startAngle = 150f,
+                                    sweepAngle = 240f * fraction,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(top = 10.dp),
+                            ) {
+                                Text(
+                                    text = if (distM != null) "$distM m" else "-- m",
+                                    color = gaugeColor,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    text = if (isOutside) "fra grense" else "til grense",
+                                    color = Color(0xFFD1D5DB),
+                                    fontSize = 10.sp,
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                isOutside -> Color(0xFF7F1D1D)
+                                isClose -> Color(0xFF451A03)
+                                else -> Color(0xFF1A3A24)
+                            },
+                            border = BorderStroke(1.dp, gaugeColor.copy(alpha = 0.6f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (isOutside || isClose) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = gaugeColor,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isOutside -> "UTENFOR TERGENG"
+                                        isClose -> "GRENSEVARSEL"
+                                        else -> "TERRENG OK"
+                                    }.replace("TERGENG", "TERRENG"),
+                                    color = gaugeColor,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        val terrainText = when (status) {
+                            is TerrainStatus.Inside -> "Innenfor jaktterreng (${status.matrikkelnummer})"
+                            is TerrainStatus.Outside -> "Utenfor NåsØst-terrenget"
+                            TerrainStatus.Unknown -> "Søker terrengstatus…"
+                        }
+                        Text(
+                            text = terrainText,
+                            color = Color(0xFFD1D5DB),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Row 2: Team Status Card + Orange Action Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Card 3: Jaktlag active & connection
+                val members = if (state.showLiveData) state.teamMembers else emptyList()
+                val onPostCount = members.count { it.status == HunterStatus.PA_POST.label } +
+                    (if (state.teamSyncEnabled && state.hunterStatus == HunterStatus.PA_POST) 1 else 0)
+                val movingCount = members.count { it.status == HunterStatus.GAR_PA_LOS.label } +
+                    (if (state.teamSyncEnabled && state.hunterStatus == HunterStatus.GAR_PA_LOS) 1 else 0)
+                val totalActive = onPostCount + movingCount
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenTeam),
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, cardBorder),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "JAKTLAG: $totalActive AKTIVE",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.4.sp,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(greenAccent))
+                            Text("$onPostCount på post", color = Color(0xFFD1D5DB), fontSize = 10.sp)
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(amberAccent))
+                            Text("$movingCount i bevegelse", color = Color(0xFFD1D5DB), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (state.teamSyncEnabled) "Tilkoblet" else "Offline",
+                                color = if (state.teamSyncEnabled) greenAccent else Color(0xFF9CA3AF),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Canvas(modifier = Modifier.width(44.dp).height(14.dp)) {
+                                val pts = listOf(0.8f, 0.45f, 0.65f, 0.25f)
+                                val stepX = size.width / (pts.size - 1)
+                                for (i in 0 until pts.size - 1) {
+                                    drawLine(
+                                        color = if (state.teamSyncEnabled) greenAccent else Color(0xFF6B7280),
+                                        start = Offset(i * stepX, pts[i] * size.height),
+                                        end = Offset((i + 1) * stepX, pts[i + 1] * size.height),
+                                        strokeWidth = 1.6.dp.toPx(),
+                                    )
+                                }
+                                pts.forEachIndexed { idx, y ->
+                                    drawCircle(
+                                        color = if (state.teamSyncEnabled) greenAccent else Color(0xFF6B7280),
+                                        radius = 2.dp.toPx(),
+                                        center = Offset(idx * stepX, y * size.height),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Card 4: Orange Action Card
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenQuickAction),
+                    shape = RoundedCornerShape(14.dp),
+                    color = orangeBg,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GpsFixed,
+                            contentDescription = null,
+                            tint = Color(0xFF431407),
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (state.showOwnTrack) Color(0xFFDC2626) else Color(0xFF431407)),
+                                )
+                                Text(
+                                    text = if (state.showOwnTrack) "SPORING AKTIV" else "SPORING KLAR",
+                                    color = Color(0xFF431407),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            Text(
+                                text = "START SPORING /\nNY POST",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 13.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom Navigation Bar integrated at bottom of Cockpit
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, cardBorder),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BottomBarIcon(
+                        icon = Icons.Default.LocationOn,
+                        label = "Poster",
+                        onClick = onOpenPosts,
+                    )
+                    BottomBarIcon(
+                        icon = Icons.Default.Group,
+                        label = "Jaktlag",
+                        badgeCount = state.unreadChatCount,
+                        highlighted = state.teamSyncEnabled || state.unreadChatCount > 0,
+                        onClick = onOpenTeam,
+                    )
+                    Surface(
+                        onClick = onCenterGps,
+                        shape = CircleShape,
+                        color = Color(0xFF0E1510),
+                        border = BorderStroke(1.5.dp, Color(0x55FFFFFF)),
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.MyLocation,
+                                contentDescription = "Sentrer GPS",
+                                tint = greenAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    BottomBarIcon(
+                        icon = Icons.Default.Layers,
+                        label = "Kartlag",
+                        onClick = onOpenLayers,
+                    )
+                    BottomBarIcon(
+                        icon = Icons.Default.Settings,
+                        label = "Innst.",
+                        onClick = onOpenSettings,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -2415,6 +3086,7 @@ private fun LayersSheetContent(
 @Composable
 private fun SettingsSheetContent(
     state: NasOstUiState,
+    onSelectLayout: (HudLayout) -> Unit,
     onToggleLiveData: (Boolean) -> Unit,
     onToggleCurrentPropertyLine: (Boolean) -> Unit,
     onToggleTerrainStatusBanner: (Boolean) -> Unit,
@@ -2422,6 +3094,7 @@ private fun SettingsSheetContent(
     onToggleChatNotifications: (Boolean) -> Unit,
     onToggleBatterySaver: (Boolean) -> Unit,
     onToggleTwilight: (Boolean) -> Unit,
+    onResetDefaults: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -2432,6 +3105,39 @@ private fun SettingsSheetContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Innstillinger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Velg layout (lagres automatisk)",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+        HudLayout.entries.forEach { layout ->
+            val selected = state.hudLayout == layout
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelectLayout(layout) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onSelectLayout(layout) },
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(layout.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        Text(layout.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
         LayerToggleRow("Vis posisjonslinje (Du står på…)", state.showCurrentPropertyLine, onToggleCurrentPropertyLine)
         LayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)
@@ -2439,9 +3145,15 @@ private fun SettingsSheetContent(
         LayerToggleRow("Varsle ved ny lag-melding", state.chatNotificationsEnabled, onToggleChatNotifications)
         LayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
         LayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)
+        OutlinedButton(
+            onClick = onResetDefaults,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Tilbakestill layout og kartlag til standard")
+        }
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
         Text(
-            text = "Laget av Nils Naas 2026",
+            text = "Alle layout- og kartvalg lagres automatisk. Laget av Nils Naas 2026",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier

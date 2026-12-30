@@ -46,7 +46,19 @@ import no.nils.nasost.map.KartverketBaseLayer
 import java.io.File
 import java.util.Locale
 
+enum class HudLayout(val key: String, val label: String, val description: String) {
+    HUD_FULLSCREEN("hud", "Mørkegrønn HUD (Fullskjerm)", "Fullskjerm kart med svevende topp- og bunnlinje"),
+    COCKPIT_TELEMETRY("cockpit", "Aktiv Jaktmodus (Telemetri)", "Delt skjerm med kart øverst og kompass/grensemåler nederst"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): HudLayout =
+            entries.firstOrNull { it.key == key } ?: HUD_FULLSCREEN
+    }
+}
+
 data class NasOstUiState(
+    val hudLayout: HudLayout = HudLayout.HUD_FULLSCREEN,
     val baseLayer: KartverketBaseLayer = KartverketBaseLayer.TOPO,
     val showBoundaries: Boolean = true,
     val showPropertyIds: Boolean = true,
@@ -137,8 +149,34 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             teamSyncEnabled = prefs.getBoolean("team_enabled", false),
             teamCode = prefs.getString("team_code", "nasost-jakt") ?: "nasost-jakt",
             memberName = prefs.getString("member_name", "") ?: "",
+            hudLayout = HudLayout.fromKey(prefs.getString("hud_layout", null)),
+            baseLayer = KartverketBaseLayer.entries.firstOrNull {
+                it.name == prefs.getString("base_layer", null)
+            } ?: KartverketBaseLayer.TOPO,
+            showBoundaries = prefs.getBoolean("show_boundaries", true),
+            showPropertyIds = prefs.getBoolean("show_prop_ids", true),
+            showBoundaryPoints = prefs.getBoolean("show_bound_pts", false),
+            showPlaceNamesOnFlyfoto = prefs.getBoolean("show_place_names", true),
+            showContoursOnFlyfoto = prefs.getBoolean("show_contours", true),
+            showForestRoads = prefs.getBoolean("show_forest_roads", true),
+            showLidarTrails = prefs.getBoolean("show_lidar_trails", true),
+            showScentCone = prefs.getBoolean("show_scent_cone", true),
+            showDistanceRings = prefs.getBoolean("show_dist_rings", false),
+            showOwnTrack = prefs.getBoolean("show_own_track", true),
+            showPostLabels = prefs.getBoolean("show_post_labels", true),
+            showNilsTerrain = prefs.getBoolean("show_nils_terrain", true),
+            showGunnarTerrain = prefs.getBoolean("show_gunnar_terrain", true),
+            showLiveData = prefs.getBoolean("show_live_data", true),
             showCurrentPropertyLine = prefs.getBoolean("show_prop_line", true),
             showTerrainStatusBanner = prefs.getBoolean("show_terr_banner", true),
+            outOfBoundsAlertEnabled = prefs.getBoolean("oob_alert", true),
+            chatNotificationsEnabled = prefs.getBoolean("chat_notif", true),
+            batterySaverOnPost = prefs.getBoolean("battery_saver", false),
+            twilightMode = prefs.getBoolean("twilight_mode", false),
+            compassRotationEnabled = prefs.getBoolean("compass_rot", false),
+            hunterStatus = HunterStatus.entries.firstOrNull {
+                it.name == prefs.getString("hunter_status", null)
+            } ?: HunterStatus.PA_POST,
             dogTraccarEnabled = prefs.getBoolean("dog_enabled", false),
             dogTraccarUrl = prefs.getString("dog_url", "") ?: "",
             dogTraccarEmail = prefs.getString("dog_email", "") ?: "",
@@ -237,25 +275,162 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun setBaseLayer(layer: KartverketBaseLayer) = _uiState.update { it.copy(baseLayer = layer) }
-    fun setShowBoundaries(show: Boolean) = _uiState.update { it.copy(showBoundaries = show) }
-    fun setShowPropertyIds(show: Boolean) = _uiState.update { it.copy(showPropertyIds = show) }
-    fun setShowBoundaryPoints(show: Boolean) = _uiState.update { it.copy(showBoundaryPoints = show) }
-    fun setShowPlaceNamesOnFlyfoto(show: Boolean) = _uiState.update { it.copy(showPlaceNamesOnFlyfoto = show) }
-    fun setShowContoursOnFlyfoto(show: Boolean) = _uiState.update { it.copy(showContoursOnFlyfoto = show) }
-    fun setShowForestRoads(show: Boolean) = _uiState.update { it.copy(showForestRoads = show) }
-    fun setShowLidarTrails(show: Boolean) = _uiState.update { it.copy(showLidarTrails = show) }
-    fun setShowScentCone(show: Boolean) = _uiState.update { it.copy(showScentCone = show) }
-    fun setShowDistanceRings(show: Boolean) = _uiState.update { it.copy(showDistanceRings = show) }
-    fun setShowOwnTrack(show: Boolean) = _uiState.update { it.copy(showOwnTrack = show) }
-    fun setShowPostLabels(show: Boolean) = _uiState.update { it.copy(showPostLabels = show) }
-    fun setShowNilsTerrain(show: Boolean) = _uiState.update { it.copy(showNilsTerrain = show) }
-    fun setShowGunnarTerrain(show: Boolean) = _uiState.update { it.copy(showGunnarTerrain = show) }
-    fun setShowLiveData(show: Boolean) = _uiState.update { it.copy(showLiveData = show) }
-    fun setOutOfBoundsAlertEnabled(enabled: Boolean) = _uiState.update { it.copy(outOfBoundsAlertEnabled = enabled) }
-    fun setChatNotificationsEnabled(enabled: Boolean) = _uiState.update { it.copy(chatNotificationsEnabled = enabled) }
-    fun setTwilightMode(enabled: Boolean) = _uiState.update { it.copy(twilightMode = enabled) }
-    fun setCompassRotationEnabled(enabled: Boolean) = _uiState.update { it.copy(compassRotationEnabled = enabled) }
+    fun setHudLayout(layout: HudLayout) {
+        prefs.edit().putString("hud_layout", layout.key).apply()
+        _uiState.update { it.copy(hudLayout = layout, statusMessage = "Layout lagret: ${layout.label}") }
+    }
+
+    fun resetLayoutDefaults() {
+        prefs.edit()
+            .remove("hud_layout")
+            .remove("base_layer")
+            .remove("show_boundaries")
+            .remove("show_prop_ids")
+            .remove("show_bound_pts")
+            .remove("show_place_names")
+            .remove("show_contours")
+            .remove("show_forest_roads")
+            .remove("show_lidar_trails")
+            .remove("show_scent_cone")
+            .remove("show_dist_rings")
+            .remove("show_own_track")
+            .remove("show_post_labels")
+            .remove("show_nils_terrain")
+            .remove("show_gunnar_terrain")
+            .remove("show_live_data")
+            .remove("show_prop_line")
+            .remove("show_terr_banner")
+            .remove("oob_alert")
+            .remove("chat_notif")
+            .remove("battery_saver")
+            .remove("twilight_mode")
+            .remove("compass_rot")
+            .apply()
+        _uiState.update {
+            it.copy(
+                hudLayout = HudLayout.HUD_FULLSCREEN,
+                baseLayer = KartverketBaseLayer.TOPO,
+                showBoundaries = true,
+                showPropertyIds = true,
+                showBoundaryPoints = false,
+                showPlaceNamesOnFlyfoto = true,
+                showContoursOnFlyfoto = true,
+                showForestRoads = true,
+                showLidarTrails = true,
+                showScentCone = true,
+                showDistanceRings = false,
+                showOwnTrack = true,
+                showPostLabels = true,
+                showNilsTerrain = true,
+                showGunnarTerrain = true,
+                showLiveData = true,
+                showCurrentPropertyLine = true,
+                showTerrainStatusBanner = true,
+                outOfBoundsAlertEnabled = true,
+                chatNotificationsEnabled = true,
+                batterySaverOnPost = false,
+                twilightMode = false,
+                compassRotationEnabled = false,
+                statusMessage = "Tilbakestilt til standard oppsett",
+            )
+        }
+    }
+
+    fun setBaseLayer(layer: KartverketBaseLayer) {
+        prefs.edit().putString("base_layer", layer.name).apply()
+        _uiState.update { it.copy(baseLayer = layer) }
+    }
+
+    fun setShowBoundaries(show: Boolean) {
+        prefs.edit().putBoolean("show_boundaries", show).apply()
+        _uiState.update { it.copy(showBoundaries = show) }
+    }
+
+    fun setShowPropertyIds(show: Boolean) {
+        prefs.edit().putBoolean("show_prop_ids", show).apply()
+        _uiState.update { it.copy(showPropertyIds = show) }
+    }
+
+    fun setShowBoundaryPoints(show: Boolean) {
+        prefs.edit().putBoolean("show_bound_pts", show).apply()
+        _uiState.update { it.copy(showBoundaryPoints = show) }
+    }
+
+    fun setShowPlaceNamesOnFlyfoto(show: Boolean) {
+        prefs.edit().putBoolean("show_place_names", show).apply()
+        _uiState.update { it.copy(showPlaceNamesOnFlyfoto = show) }
+    }
+
+    fun setShowContoursOnFlyfoto(show: Boolean) {
+        prefs.edit().putBoolean("show_contours", show).apply()
+        _uiState.update { it.copy(showContoursOnFlyfoto = show) }
+    }
+
+    fun setShowForestRoads(show: Boolean) {
+        prefs.edit().putBoolean("show_forest_roads", show).apply()
+        _uiState.update { it.copy(showForestRoads = show) }
+    }
+
+    fun setShowLidarTrails(show: Boolean) {
+        prefs.edit().putBoolean("show_lidar_trails", show).apply()
+        _uiState.update { it.copy(showLidarTrails = show) }
+    }
+
+    fun setShowScentCone(show: Boolean) {
+        prefs.edit().putBoolean("show_scent_cone", show).apply()
+        _uiState.update { it.copy(showScentCone = show) }
+    }
+
+    fun setShowDistanceRings(show: Boolean) {
+        prefs.edit().putBoolean("show_dist_rings", show).apply()
+        _uiState.update { it.copy(showDistanceRings = show) }
+    }
+
+    fun setShowOwnTrack(show: Boolean) {
+        prefs.edit().putBoolean("show_own_track", show).apply()
+        _uiState.update { it.copy(showOwnTrack = show) }
+    }
+
+    fun setShowPostLabels(show: Boolean) {
+        prefs.edit().putBoolean("show_post_labels", show).apply()
+        _uiState.update { it.copy(showPostLabels = show) }
+    }
+
+    fun setShowNilsTerrain(show: Boolean) {
+        prefs.edit().putBoolean("show_nils_terrain", show).apply()
+        _uiState.update { it.copy(showNilsTerrain = show) }
+    }
+
+    fun setShowGunnarTerrain(show: Boolean) {
+        prefs.edit().putBoolean("show_gunnar_terrain", show).apply()
+        _uiState.update { it.copy(showGunnarTerrain = show) }
+    }
+
+    fun setShowLiveData(show: Boolean) {
+        prefs.edit().putBoolean("show_live_data", show).apply()
+        _uiState.update { it.copy(showLiveData = show) }
+    }
+
+    fun setOutOfBoundsAlertEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("oob_alert", enabled).apply()
+        _uiState.update { it.copy(outOfBoundsAlertEnabled = enabled) }
+    }
+
+    fun setChatNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("chat_notif", enabled).apply()
+        _uiState.update { it.copy(chatNotificationsEnabled = enabled) }
+    }
+
+    fun setTwilightMode(enabled: Boolean) {
+        prefs.edit().putBoolean("twilight_mode", enabled).apply()
+        _uiState.update { it.copy(twilightMode = enabled) }
+    }
+
+    fun setCompassRotationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("compass_rot", enabled).apply()
+        _uiState.update { it.copy(compassRotationEnabled = enabled) }
+    }
+
     fun setFollowGps(follow: Boolean) = _uiState.update { it.copy(followGps = follow) }
     fun markChatsRead() = _uiState.update { it.copy(unreadChatCount = 0) }
     fun clearStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
@@ -272,6 +447,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setBatterySaverOnPost(enabled: Boolean) {
+        prefs.edit().putBoolean("battery_saver", enabled).apply()
         _uiState.update {
             it.copy(
                 batterySaverOnPost = enabled,
@@ -281,6 +457,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setHunterStatus(status: HunterStatus) {
+        prefs.edit().putString("hunter_status", status.name).apply()
         _uiState.update { it.copy(hunterStatus = status) }
         lastPosPublishMs = 0L
         refreshTeamNow()

@@ -97,6 +97,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     private val repository = HuntingRepository(application)
     private val terrain = HuntingTerrain.loadFromAssets(application)
     private val lidarTrails = LidarTrailsLoader.loadFromAssets(application)
+    private val prefs = application.getSharedPreferences("nasost_prefs", Context.MODE_PRIVATE)
 
     private var lastOutOfBoundsVibrationMs = 0L
     private var lastSeenChatMillis = System.currentTimeMillis()
@@ -108,6 +109,9 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             terrainPolygons = terrain.polygons,
             lidarTrails = lidarTrails,
             terrainCenter = terrain.center,
+            teamSyncEnabled = prefs.getBoolean("team_enabled", false),
+            teamCode = prefs.getString("team_code", "nasost-jakt") ?: "nasost-jakt",
+            memberName = prefs.getString("member_name", "") ?: "",
         ),
     )
     val uiState: StateFlow<NasOstUiState> = _uiState.asStateFlow()
@@ -274,30 +278,43 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun configureTeamSync(enabled: Boolean, teamCode: String, memberName: String) {
+        val cleanCode = teamCode.trim()
+        val cleanName = memberName.trim()
+        prefs.edit()
+            .putBoolean("team_enabled", enabled)
+            .putString("team_code", cleanCode)
+            .putString("member_name", cleanName)
+            .apply()
+
         _uiState.update {
             it.copy(
                 teamSyncEnabled = enabled,
-                teamCode = teamCode.trim(),
-                memberName = memberName.trim(),
+                teamCode = cleanCode,
+                memberName = cleanName,
                 teamMembers = if (enabled) it.teamMembers else emptyList(),
             )
         }
-        if (enabled && teamCode.isNotBlank()) {
-            viewModelScope.launch {
-                val s = _uiState.value
-                val lat = s.currentGpsLat
-                val lon = s.currentGpsLon
-                if (lat != null && lon != null && s.memberName.isNotBlank()) {
-                    teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
-                }
-                teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
-                    .onSuccess { (members, chats) ->
-                        handleIncomingChats(chats)
-                        _uiState.update {
-                            it.copy(teamMembers = members, teamChatMessages = chats)
-                        }
-                    }
+        if (enabled && cleanCode.isNotBlank()) {
+            refreshTeamNow()
+        }
+    }
+
+    fun refreshTeamNow() {
+        val s = _uiState.value
+        if (!s.showLiveData || !s.teamSyncEnabled || s.teamCode.isBlank()) return
+        viewModelScope.launch {
+            val lat = s.currentGpsLat
+            val lon = s.currentGpsLon
+            if (lat != null && lon != null && s.memberName.isNotBlank()) {
+                teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
             }
+            teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
+                .onSuccess { (members, chats) ->
+                    handleIncomingChats(chats)
+                    _uiState.update {
+                        it.copy(teamMembers = members, teamChatMessages = chats)
+                    }
+                }
         }
     }
 

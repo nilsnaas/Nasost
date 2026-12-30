@@ -987,6 +987,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     highlighted = state.teamSyncEnabled || state.unreadChatCount > 0,
                     onClick = {
                         viewModel.markChatsRead()
+                        viewModel.refreshTeamNow()
                         showTeamSheet = true
                     },
                 )

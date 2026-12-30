@@ -5,6 +5,7 @@
 
   const STORAGE_POSTS = 'nasost_posts_v1';
   const STORAGE_TEAM = 'nasost_team_v1';
+  const STORAGE_CHATS = 'nasost_chats_v1';
 
   const state = {
     baseLayer: 'topo',
@@ -31,7 +32,7 @@
     posts: JSON.parse(localStorage.getItem(STORAGE_POSTS) || '[]'),
     team: JSON.parse(localStorage.getItem(STORAGE_TEAM) || '{"enabled":false,"code":"nasost-jakt","name":""}'),
     teamMembers: [],
-    teamChats: [],
+    teamChats: JSON.parse(localStorage.getItem(STORAGE_CHATS) || '[]'),
     unreadChatCount: 0,
     lastSeenChatMs: Date.now(),
     chatBaselineInit: false,
@@ -367,7 +368,8 @@
         } catch {}
       });
       state.teamMembers = Object.values(members);
-      state.teamChats = chats.filter((c) => (c.sentAtMillis || 0) > latestClearMs).slice(-25);
+      state.teamChats = chats.filter((c) => (c.sentAtMillis || 0) > latestClearMs).slice(-30);
+      localStorage.setItem(STORAGE_CHATS, JSON.stringify(state.teamChats));
 
       if (state.teamChats.length) {
         const maxMs = Math.max(...state.teamChats.map((c) => c.sentAtMillis || 0));
@@ -399,6 +401,7 @@
       });
     } catch {}
   }
+  syncTeam();
   setInterval(syncTeam, 20000);
 
   // Map click: measure or property lookup

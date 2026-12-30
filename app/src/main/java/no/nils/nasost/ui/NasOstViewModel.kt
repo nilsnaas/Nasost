@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.location.Location
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -19,6 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import no.nils.nasost.data.DogLocation
+import no.nils.nasost.data.GpxTrack
+import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
 import no.nils.nasost.data.HuntingRepository
 import no.nils.nasost.data.HuntingTerrain
@@ -29,15 +33,18 @@ import no.nils.nasost.data.LidarTrailsLoader
 import no.nils.nasost.data.PostCategory
 import no.nils.nasost.data.PropertyInfo
 import no.nils.nasost.data.SearchResult
+import no.nils.nasost.data.SunInfo
 import no.nils.nasost.data.TeamChatMessage
 import no.nils.nasost.data.TeamLocationSync
 import no.nils.nasost.data.TeamMemberLocation
 import no.nils.nasost.data.TerrainPolygon
 import no.nils.nasost.data.TerrainStatus
+import no.nils.nasost.data.TraccarDogApi
 import no.nils.nasost.data.WeatherApi
 import no.nils.nasost.data.WindInfo
 import no.nils.nasost.map.KartverketBaseLayer
 import java.io.File
+import java.util.Locale
 
 data class NasOstUiState(
     val baseLayer: KartverketBaseLayer = KartverketBaseLayer.TOPO,
@@ -53,15 +60,18 @@ data class NasOstUiState(
     val showOwnTrack: Boolean = true,
     val showPostLabels: Boolean = true,
     val ownTrack: List<LatLon> = emptyList(),
+    val ownTrackDistanceMeters: Int = 0,
     val showNilsTerrain: Boolean = true,
     val showGunnarTerrain: Boolean = true,
     val showLiveData: Boolean = true,
+    val showCurrentPropertyLine: Boolean = true,
     val showTerrainStatusBanner: Boolean = true,
     val outOfBoundsAlertEnabled: Boolean = true,
     val chatNotificationsEnabled: Boolean = true,
     val unreadChatCount: Int = 0,
     val batterySaverOnPost: Boolean = false,
     val twilightMode: Boolean = false,
+    val compassRotationEnabled: Boolean = false,
     val terrainPolygons: List<TerrainPolygon> = emptyList(),
     val lidarTrails: List<LidarTrail> = emptyList(),
     val terrainCenter: LatLon = LatLon(59.150, 9.040),
@@ -69,6 +79,7 @@ data class NasOstUiState(
     val followGps: Boolean = true,
     val currentGpsLat: Double? = null,
     val currentGpsLon: Double? = null,
+    val currentAltitudeMeters: Int? = null,
     val currentProperty: PropertyInfo? = null,
     val selectedProperty: PropertyInfo? = null,
     val isLookingUpProperty: Boolean = false,
@@ -76,24 +87,35 @@ data class NasOstUiState(
     val searchResults: List<SearchResult> = emptyList(),
     val isSearching: Boolean = false,
     val huntingPosts: List<HuntingPost> = emptyList(),
+    val gpxTracks: List<GpxTrack> = emptyList(),
     val lastKnownKommunenummer: String = "4016",
     // Measure tool
     val isMeasuring: Boolean = false,
     val measurePoints: List<LatLon> = emptyList(),
-    // Weather / Wind
+    // Weather / Wind / Sun
     val windInfo: WindInfo? = null,
-    // Team location sharing
+    val sunInfo: SunInfo? = null,
+    // Team location sharing & chat
     val teamSyncEnabled: Boolean = false,
     val teamCode: String = "nasost-jakt",
     val memberName: String = "",
+    val hunterStatus: HunterStatus = HunterStatus.PA_POST,
     val teamMembers: List<TeamMemberLocation> = emptyList(),
     val teamChatMessages: List<TeamChatMessage> = emptyList(),
+    // Traccar Dog tracking
+    val dogTraccarEnabled: Boolean = false,
+    val dogTraccarUrl: String = "",
+    val dogTraccarEmail: String = "",
+    val dogTraccarPassword: String = "",
+    val dogs: List<DogLocation> = emptyList(),
+    val dogTrack: List<LatLon> = emptyList(),
 )
 
 class NasOstViewModel(application: Application) : AndroidViewModel(application) {
     private val api = KartverketApi()
     private val weatherApi = WeatherApi()
     private val teamSync = TeamLocationSync()
+    private val dogApi = TraccarDogApi()
     private val repository = HuntingRepository(application)
     private val terrain = HuntingTerrain.loadFromAssets(application)
     private val lidarTrails = LidarTrailsLoader.loadFromAssets(application)
@@ -115,6 +137,12 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             teamSyncEnabled = prefs.getBoolean("team_enabled", false),
             teamCode = prefs.getString("team_code", "nasost-jakt") ?: "nasost-jakt",
             memberName = prefs.getString("member_name", "") ?: "",
+            showCurrentPropertyLine = prefs.getBoolean("show_prop_line", true),
+            showTerrainStatusBanner = prefs.getBoolean("show_terr_banner", true),
+            dogTraccarEnabled = prefs.getBoolean("dog_enabled", false),
+            dogTraccarUrl = prefs.getString("dog_url", "") ?: "",
+            dogTraccarEmail = prefs.getString("dog_email", "") ?: "",
+            dogTraccarPassword = prefs.getString("dog_pass", "") ?: "",
         ),
     )
     val uiState: StateFlow<NasOstUiState> = _uiState.asStateFlow()
@@ -132,7 +160,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                     val lat = s.currentGpsLat
                     val lon = s.currentGpsLon
                     if (lat != null && lon != null && s.memberName.isNotBlank() && shouldPublishPosition(lat, lon)) {
-                        teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
+                        teamSync.publishLocation(s.teamCode, s.memberName, lat, lon, s.hunterStatus.label)
                         markPositionPublished(lat, lon)
                     }
                     teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
@@ -143,143 +171,136 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                             }
                         }
                 }
+                if (s.showLiveData && s.dogTraccarEnabled && s.dogTraccarUrl.isNotBlank()) {
+                    dogApi.fetchDogs(s.dogTraccarUrl, s.dogTraccarEmail, s.dogTraccarPassword)
+                        .onSuccess { dogList ->
+                            val first = dogList.firstOrNull()
+                            _uiState.update { st ->
+                                val newTrack = if (first != null) {
+                                    (st.dogTrack + LatLon(first.lat, first.lon)).takeLast(600)
+                                } else {
+                                    st.dogTrack
+                                }
+                                st.copy(dogs = dogList, dogTrack = newTrack)
+                            }
+                        }
+                }
                 delay(25_000L)
             }
+        }
+    }
+
+    private fun shouldPublishPosition(lat: Double, lon: Double): Boolean {
+        val now = System.currentTimeMillis()
+        val elapsed = now - lastPosPublishMs
+        if (elapsed >= 180_000L) return true
+        if (elapsed < 60_000L) return false
+        val pLat = lastPublishedLat ?: return true
+        val pLon = lastPublishedLon ?: return true
+        val res = FloatArray(1)
+        Location.distanceBetween(pLat, pLon, lat, lon, res)
+        return res[0] >= 15f
+    }
+
+    private fun markPositionPublished(lat: Double, lon: Double) {
+        lastPosPublishMs = System.currentTimeMillis()
+        lastPublishedLat = lat
+        lastPublishedLon = lon
+    }
+
+    fun refreshTeamNow() {
+        val s = _uiState.value
+        if (!s.showLiveData || !s.teamSyncEnabled || s.teamCode.isBlank()) return
+        viewModelScope.launch {
+            val lat = s.currentGpsLat
+            val lon = s.currentGpsLon
+            if (lat != null && lon != null && s.memberName.isNotBlank()) {
+                teamSync.publishLocation(s.teamCode, s.memberName, lat, lon, s.hunterStatus.label)
+                markPositionPublished(lat, lon)
+            }
+            teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
+                .onSuccess { (members, chats) ->
+                    handleIncomingChats(chats)
+                    _uiState.update {
+                        it.copy(teamMembers = members, teamChatMessages = chats)
+                    }
+                }
         }
     }
 
     fun refreshWind(lat: Double, lon: Double) {
         viewModelScope.launch {
             weatherApi.fetchWind(lat, lon)
-                .onSuccess { wind ->
-                    _uiState.update { it.copy(windInfo = wind) }
-                }
+                .onSuccess { wind -> _uiState.update { it.copy(windInfo = wind) } }
+            weatherApi.fetchSunrise(lat, lon)
+                .onSuccess { sun -> _uiState.update { it.copy(sunInfo = sun) } }
         }
     }
 
-    fun setBaseLayer(layer: KartverketBaseLayer) {
-        _uiState.update { it.copy(baseLayer = layer) }
-    }
+    fun setBaseLayer(layer: KartverketBaseLayer) = _uiState.update { it.copy(baseLayer = layer) }
+    fun setShowBoundaries(show: Boolean) = _uiState.update { it.copy(showBoundaries = show) }
+    fun setShowPropertyIds(show: Boolean) = _uiState.update { it.copy(showPropertyIds = show) }
+    fun setShowBoundaryPoints(show: Boolean) = _uiState.update { it.copy(showBoundaryPoints = show) }
+    fun setShowPlaceNamesOnFlyfoto(show: Boolean) = _uiState.update { it.copy(showPlaceNamesOnFlyfoto = show) }
+    fun setShowContoursOnFlyfoto(show: Boolean) = _uiState.update { it.copy(showContoursOnFlyfoto = show) }
+    fun setShowForestRoads(show: Boolean) = _uiState.update { it.copy(showForestRoads = show) }
+    fun setShowLidarTrails(show: Boolean) = _uiState.update { it.copy(showLidarTrails = show) }
+    fun setShowScentCone(show: Boolean) = _uiState.update { it.copy(showScentCone = show) }
+    fun setShowDistanceRings(show: Boolean) = _uiState.update { it.copy(showDistanceRings = show) }
+    fun setShowOwnTrack(show: Boolean) = _uiState.update { it.copy(showOwnTrack = show) }
+    fun setShowPostLabels(show: Boolean) = _uiState.update { it.copy(showPostLabels = show) }
+    fun setShowNilsTerrain(show: Boolean) = _uiState.update { it.copy(showNilsTerrain = show) }
+    fun setShowGunnarTerrain(show: Boolean) = _uiState.update { it.copy(showGunnarTerrain = show) }
+    fun setShowLiveData(show: Boolean) = _uiState.update { it.copy(showLiveData = show) }
+    fun setOutOfBoundsAlertEnabled(enabled: Boolean) = _uiState.update { it.copy(outOfBoundsAlertEnabled = enabled) }
+    fun setChatNotificationsEnabled(enabled: Boolean) = _uiState.update { it.copy(chatNotificationsEnabled = enabled) }
+    fun setTwilightMode(enabled: Boolean) = _uiState.update { it.copy(twilightMode = enabled) }
+    fun setCompassRotationEnabled(enabled: Boolean) = _uiState.update { it.copy(compassRotationEnabled = enabled) }
+    fun setFollowGps(follow: Boolean) = _uiState.update { it.copy(followGps = follow) }
+    fun markChatsRead() = _uiState.update { it.copy(unreadChatCount = 0) }
+    fun clearStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
+    fun clearSelectedProperty() = _uiState.update { it.copy(selectedProperty = null) }
 
-    fun setShowBoundaries(show: Boolean) {
-        _uiState.update { it.copy(showBoundaries = show) }
-    }
-
-    fun setShowPropertyIds(show: Boolean) {
-        _uiState.update { it.copy(showPropertyIds = show) }
-    }
-
-    fun setShowBoundaryPoints(show: Boolean) {
-        _uiState.update { it.copy(showBoundaryPoints = show) }
-    }
-
-    fun setShowPlaceNamesOnFlyfoto(show: Boolean) {
-        _uiState.update { it.copy(showPlaceNamesOnFlyfoto = show) }
-    }
-
-    fun setShowContoursOnFlyfoto(show: Boolean) {
-        _uiState.update { it.copy(showContoursOnFlyfoto = show) }
-    }
-
-    fun setShowForestRoads(show: Boolean) {
-        _uiState.update { it.copy(showForestRoads = show) }
-    }
-
-    fun setShowLidarTrails(show: Boolean) {
-        _uiState.update { it.copy(showLidarTrails = show) }
-    }
-
-    fun setShowScentCone(show: Boolean) {
-        _uiState.update { it.copy(showScentCone = show) }
-    }
-
-    fun setShowDistanceRings(show: Boolean) {
-        _uiState.update { it.copy(showDistanceRings = show) }
-    }
-
-    fun setShowOwnTrack(show: Boolean) {
-        _uiState.update { it.copy(showOwnTrack = show) }
-    }
-
-    fun clearOwnTrack() {
-        _uiState.update {
-            it.copy(
-                ownTrack = emptyList(),
-                statusMessage = "Ditt spor er tømt",
-            )
-        }
-    }
-
-    fun setShowPostLabels(show: Boolean) {
-        _uiState.update { it.copy(showPostLabels = show) }
-    }
-
-    fun setShowNilsTerrain(show: Boolean) {
-        _uiState.update { it.copy(showNilsTerrain = show) }
-    }
-
-    fun setShowGunnarTerrain(show: Boolean) {
-        _uiState.update { it.copy(showGunnarTerrain = show) }
-    }
-
-    fun setShowLiveData(show: Boolean) {
-        _uiState.update { it.copy(showLiveData = show) }
+    fun setShowCurrentPropertyLine(show: Boolean) {
+        prefs.edit().putBoolean("show_prop_line", show).apply()
+        _uiState.update { it.copy(showCurrentPropertyLine = show) }
     }
 
     fun setShowTerrainStatusBanner(show: Boolean) {
+        prefs.edit().putBoolean("show_terr_banner", show).apply()
         _uiState.update { it.copy(showTerrainStatusBanner = show) }
-    }
-
-    fun setOutOfBoundsAlertEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(outOfBoundsAlertEnabled = enabled) }
-    }
-
-    fun setChatNotificationsEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(chatNotificationsEnabled = enabled) }
-    }
-
-    fun markChatsRead() {
-        _uiState.update { it.copy(unreadChatCount = 0) }
     }
 
     fun setBatterySaverOnPost(enabled: Boolean) {
         _uiState.update {
             it.copy(
                 batterySaverOnPost = enabled,
-                statusMessage = if (enabled) {
-                    "Batterisparing på post aktivert (sjeldnere GPS)"
-                } else {
-                    "Normal GPS-sporing aktivert"
-                },
+                statusMessage = if (enabled) "Batterisparing på post aktivert" else "Normal GPS-sporing aktivert",
             )
         }
     }
 
-    fun setTwilightMode(enabled: Boolean) {
-        _uiState.update { it.copy(twilightMode = enabled) }
+    fun setHunterStatus(status: HunterStatus) {
+        _uiState.update { it.copy(hunterStatus = status) }
+        lastPosPublishMs = 0L
+        refreshTeamNow()
     }
 
-    fun setFollowGps(follow: Boolean) {
-        _uiState.update { it.copy(followGps = follow) }
+    fun clearOwnTrack() {
+        _uiState.update { it.copy(ownTrack = emptyList(), ownTrackDistanceMeters = 0, statusMessage = "Ditt spor er tømt") }
     }
 
     fun toggleMeasureMode() {
         _uiState.update {
             val next = !it.isMeasuring
-            it.copy(
-                isMeasuring = next,
-                measurePoints = if (next) it.measurePoints else emptyList(),
-            )
+            it.copy(isMeasuring = next, measurePoints = if (next) it.measurePoints else emptyList())
         }
     }
 
-    fun addMeasurePoint(lat: Double, lon: Double) {
+    fun addMeasurePoint(lat: Double, lon: Double) =
         _uiState.update { it.copy(measurePoints = it.measurePoints + LatLon(lat, lon)) }
-    }
 
-    fun clearMeasurePoints() {
-        _uiState.update { it.copy(measurePoints = emptyList()) }
-    }
+    fun clearMeasurePoints() = _uiState.update { it.copy(measurePoints = emptyList()) }
 
     fun configureTeamSync(enabled: Boolean, teamCode: String, memberName: String) {
         val cleanCode = teamCode.trim()
@@ -303,40 +324,97 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun shouldPublishPosition(lat: Double, lon: Double): Boolean {
-        val now = System.currentTimeMillis()
-        val elapsed = now - lastPosPublishMs
-        if (elapsed >= 180_000L) return true
-        if (elapsed < 60_000L) return false
-        val pLat = lastPublishedLat ?: return true
-        val pLon = lastPublishedLon ?: return true
-        val res = FloatArray(1)
-        android.location.Location.distanceBetween(pLat, pLon, lat, lon, res)
-        return res[0] >= 15f
+    fun configureDogTraccar(enabled: Boolean, url: String, email: String, pass: String) {
+        prefs.edit()
+            .putBoolean("dog_enabled", enabled)
+            .putString("dog_url", url.trim())
+            .putString("dog_email", email.trim())
+            .putString("dog_pass", pass)
+            .apply()
+        _uiState.update {
+            it.copy(
+                dogTraccarEnabled = enabled,
+                dogTraccarUrl = url.trim(),
+                dogTraccarEmail = email.trim(),
+                dogTraccarPassword = pass,
+                dogs = if (enabled) it.dogs else emptyList(),
+            )
+        }
     }
 
-    private fun markPositionPublished(lat: Double, lon: Double) {
-        lastPosPublishMs = System.currentTimeMillis()
-        lastPublishedLat = lat
-        lastPublishedLon = lon
-    }
-
-    fun refreshTeamNow() {
+    fun syncPostsToCloud() {
         val s = _uiState.value
-        if (!s.showLiveData || !s.teamSyncEnabled || s.teamCode.isBlank()) return
+        if (s.teamCode.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "Sett en lagkode under Jaktlag først") }
+            return
+        }
         viewModelScope.launch {
-            val lat = s.currentGpsLat
-            val lon = s.currentGpsLon
-            if (lat != null && lon != null && s.memberName.isNotBlank()) {
-                teamSync.publishLocation(s.teamCode, s.memberName, lat, lon)
-            }
-            teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
-                .onSuccess { (members, chats) ->
-                    handleIncomingChats(chats)
-                    _uiState.update {
-                        it.copy(teamMembers = members, teamChatMessages = chats)
+            teamSync.publishSharedPosts(s.teamCode, s.huntingPosts)
+                .onSuccess { _uiState.update { it.copy(statusMessage = "Lastet opp ${s.huntingPosts.size} poster til laget") } }
+                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Kunne ikke synke poster: ${err.message}") } }
+        }
+    }
+
+    fun fetchPostsFromCloud() {
+        val s = _uiState.value
+        if (s.teamCode.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "Sett en lagkode under Jaktlag først") }
+            return
+        }
+        viewModelScope.launch {
+            teamSync.fetchSharedPosts(s.teamCode)
+                .onSuccess { cloudPosts ->
+                    if (cloudPosts.isEmpty()) {
+                        _uiState.update { it.copy(statusMessage = "Ingen delte poster funnet for «${s.teamCode}»") }
+                    } else {
+                        val existingIds = _uiState.value.huntingPosts.map { it.id }.toSet()
+                        val newOnes = cloudPosts.filterNot { it.id in existingIds }
+                        val merged = newOnes + _uiState.value.huntingPosts
+                        repository.savePosts(merged)
+                        _uiState.update {
+                            it.copy(huntingPosts = merged, statusMessage = "Hentet ${newOnes.size} nye poster fra laget")
+                        }
                     }
                 }
+                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Feil ved henting: ${err.message}") } }
+        }
+    }
+
+    fun sendQuickAlert(kind: String) {
+        val s = _uiState.value
+        val lat = s.currentGpsLat ?: s.terrainCenter.lat
+        val lon = s.currentGpsLon ?: s.terrainCenter.lon
+        val prop = s.currentProperty?.shortLabel
+            ?: (s.terrainStatus as? TerrainStatus.Inside)?.matrikkelnummer
+            ?: ""
+        val coords = String.format(Locale.US, "%.5f, %.5f", lat, lon)
+        val msg = "$kind! ${if (prop.isNotBlank()) "Eiendom $prop • " else ""}Posisjon: $coords"
+
+        addHuntingPost(
+            name = kind,
+            note = "Rask melding fra ${s.memberName.ifBlank { "jeger" }}",
+            category = if (kind.contains("Skutt", ignoreCase = true)) PostCategory.VILT_SKUTT else PostCategory.SKUDDPLASS,
+            lat = lat,
+            lon = lon,
+            propertyLabel = prop,
+        )
+        if (s.teamSyncEnabled && s.teamCode.isNotBlank()) {
+            sendTeamChatMessage(msg, null)
+        } else {
+            _uiState.update { it.copy(statusMessage = msg) }
+        }
+    }
+
+    fun addGpxTrack(track: GpxTrack) {
+        if (track.points.isEmpty()) {
+            _uiState.update { it.copy(statusMessage = "GPX-filen inneholdt ingen spor") }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                gpxTracks = it.gpxTracks + track,
+                statusMessage = "Importerte GPX-spor «${track.name}» (${track.points.size} punkt)",
+            )
         }
     }
 
@@ -368,59 +446,10 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess {
                     lastSeenChatMillis = System.currentTimeMillis()
                     _uiState.update {
-                        it.copy(
-                            teamChatMessages = emptyList(),
-                            unreadChatCount = 0,
-                            statusMessage = "Chatten er tømt for laget",
-                        )
+                        it.copy(teamChatMessages = emptyList(), unreadChatCount = 0, statusMessage = "Chatten er tømt for laget")
                     }
                 }
-                .onFailure { err ->
-                    _uiState.update { it.copy(statusMessage = "Kunne ikke tømme chat: ${err.message}") }
-                }
-        }
-    }
-
-    fun clearStatusMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
-    }
-
-    fun clearSelectedProperty() {
-        _uiState.update { it.copy(selectedProperty = null) }
-    }
-
-    fun updateGpsLocation(lat: Double, lon: Double, lookupProperty: Boolean = false) {
-        val previousStatus = _uiState.value.terrainStatus
-        val newStatus = terrain.evaluatePosition(lat, lon)
-
-        if (_uiState.value.outOfBoundsAlertEnabled && newStatus is TerrainStatus.Outside) {
-            val now = System.currentTimeMillis()
-            val crossedBoundary = previousStatus is TerrainStatus.Inside
-            val repeatElapsed = now - lastOutOfBoundsVibrationMs > 30_000L
-            if (crossedBoundary || repeatElapsed) {
-                lastOutOfBoundsVibrationMs = now
-                triggerWarningVibration()
-            }
-        }
-
-        val lastTrackPt = _uiState.value.ownTrack.lastOrNull()
-        val shouldAppendTrack = lastTrackPt == null || run {
-            val res = FloatArray(1)
-            android.location.Location.distanceBetween(lastTrackPt.lat, lastTrackPt.lon, lat, lon, res)
-            res[0] >= 12f
-        }
-
-        _uiState.update {
-            it.copy(
-                currentGpsLat = lat,
-                currentGpsLon = lon,
-                terrainStatus = newStatus,
-                ownTrack = if (shouldAppendTrack) (it.ownTrack + LatLon(lat, lon)).takeLast(1500) else it.ownTrack,
-            )
-        }
-        if (lookupProperty && _uiState.value.showLiveData) {
-            lookupCurrentGpsProperty(lat, lon)
-            refreshWind(lat, lon)
+                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Kunne ikke tømme chat: ${err.message}") } }
         }
     }
 
@@ -437,14 +466,11 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             msg.sentAtMillis > lastSeenChatMillis &&
                 (ownName.isBlank() || !msg.sender.equals(ownName, ignoreCase = true))
         }
-        if (maxTime > lastSeenChatMillis) {
-            lastSeenChatMillis = maxTime
-        }
+        if (maxTime > lastSeenChatMillis) lastSeenChatMillis = maxTime
         if (newMessages.isNotEmpty()) {
             _uiState.update { it.copy(unreadChatCount = it.unreadChatCount + newMessages.size) }
             if (_uiState.value.chatNotificationsEnabled) {
-                val latest = newMessages.last()
-                showChatNotification(latest)
+                showChatNotification(newMessages.last())
             }
         }
     }
@@ -454,22 +480,13 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val channelId = "nasost_team_chat"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Jaktlag-meldinger",
-                NotificationManager.IMPORTANCE_HIGH,
-            )
-            nm.createNotificationChannel(channel)
+            nm.createNotificationChannel(NotificationChannel(channelId, "Jaktlag-meldinger", NotificationManager.IMPORTANCE_HIGH))
         }
-        val launchIntent = app.packageManager.getLaunchIntentForPackage(app.packageName)
-            ?.apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP }
+        val launchIntent = app.packageManager.getLaunchIntentForPackage(app.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
         val pendingIntent = launchIntent?.let {
-            PendingIntent.getActivity(
-                app,
-                1001,
-                it,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+            PendingIntent.getActivity(app, 1001, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(app, channelId)
@@ -487,18 +504,57 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         nm.notify(1002, notification)
     }
 
+    fun updateGpsLocation(
+        lat: Double,
+        lon: Double,
+        altitudeMeters: Int? = null,
+        lookupProperty: Boolean = false,
+    ) {
+        val previousStatus = _uiState.value.terrainStatus
+        val newStatus = terrain.evaluatePosition(lat, lon)
+
+        if (_uiState.value.outOfBoundsAlertEnabled && newStatus is TerrainStatus.Outside) {
+            val now = System.currentTimeMillis()
+            if (previousStatus is TerrainStatus.Inside || now - lastOutOfBoundsVibrationMs > 30_000L) {
+                lastOutOfBoundsVibrationMs = now
+                triggerWarningVibration()
+            }
+        }
+
+        val lastTrackPt = _uiState.value.ownTrack.lastOrNull()
+        var addedDist = 0
+        val shouldAppendTrack = lastTrackPt == null || run {
+            val res = FloatArray(1)
+            Location.distanceBetween(lastTrackPt.lat, lastTrackPt.lon, lat, lon, res)
+            addedDist = res[0].toInt()
+            res[0] >= 12f
+        }
+
+        _uiState.update {
+            it.copy(
+                currentGpsLat = lat,
+                currentGpsLon = lon,
+                currentAltitudeMeters = altitudeMeters ?: it.currentAltitudeMeters,
+                terrainStatus = newStatus,
+                ownTrack = if (shouldAppendTrack) (it.ownTrack + LatLon(lat, lon)).takeLast(1500) else it.ownTrack,
+                ownTrackDistanceMeters = it.ownTrackDistanceMeters + if (shouldAppendTrack && lastTrackPt != null) addedDist else 0,
+            )
+        }
+        if (lookupProperty && _uiState.value.showLiveData) {
+            lookupCurrentGpsProperty(lat, lon)
+            refreshWind(lat, lon)
+        }
+    }
+
     private fun triggerWarningVibration() {
         val app = getApplication<Application>()
         val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vm = app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-            vm?.defaultVibrator
+            (app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION")
             app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         } ?: return
-
-        val pattern = longArrayOf(0, 280, 140, 280, 140, 400)
-        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 280, 140, 280, 140, 400), -1))
     }
 
     fun lookupCurrentGpsProperty(lat: Double, lon: Double) {
@@ -534,10 +590,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 .onFailure { err ->
                     _uiState.update {
-                        it.copy(
-                            isLookingUpProperty = false,
-                            statusMessage = "Kunne ikke hente eiendom (sjekk dekning): ${err.message}",
-                        )
+                        it.copy(isLookingUpProperty = false, statusMessage = "Kunne ikke hente eiendom: ${err.message}")
                     }
                 }
         }
@@ -549,37 +602,26 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(searchResults = emptyList()) }
             return
         }
-
         _uiState.update { it.copy(isSearching = true) }
         viewModelScope.launch {
-            val fullPattern = Regex("""^(\d{4})\s+(\d+)/(\d+)$""")
-            val shortPattern = Regex("""^(\d+)/(\d+)$""")
-
-            val fullMatch = fullPattern.matchEntire(trimmed)
-            val shortMatch = shortPattern.matchEntire(trimmed)
-
+            val fullMatch = Regex("""^(\d{4})\s+(\d+)/(\d+)$""").matchEntire(trimmed)
+            val shortMatch = Regex("""^(\d+)/(\d+)$""").matchEntire(trimmed)
             val result = when {
-                fullMatch != null -> {
-                    val knr = fullMatch.groupValues[1]
-                    val gnr = fullMatch.groupValues[2].toInt()
-                    val bnr = fullMatch.groupValues[3].toInt()
-                    api.searchByGnrBnr(knr, gnr, bnr)
-                }
+                fullMatch != null -> api.searchByGnrBnr(
+                    fullMatch.groupValues[1],
+                    fullMatch.groupValues[2].toInt(),
+                    fullMatch.groupValues[3].toInt(),
+                )
                 shortMatch != null -> {
                     val knr = _uiState.value.lastKnownKommunenummer
                     if (knr.isBlank()) {
-                        Result.failure(
-                            IllegalStateException("Skriv inn 4-sifret kommunenummer først, f.eks. 4016 $trimmed"),
-                        )
+                        Result.failure(IllegalStateException("Skriv inn 4-sifret kommunenummer først, f.eks. 4016 $trimmed"))
                     } else {
-                        val gnr = shortMatch.groupValues[1].toInt()
-                        val bnr = shortMatch.groupValues[2].toInt()
-                        api.searchByGnrBnr(knr, gnr, bnr)
+                        api.searchByGnrBnr(knr, shortMatch.groupValues[1].toInt(), shortMatch.groupValues[2].toInt())
                     }
                 }
                 else -> api.searchPlacesAndAddresses(trimmed)
             }
-
             result
                 .onSuccess { list ->
                     _uiState.update {
@@ -591,13 +633,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            isSearching = false,
-                            searchResults = emptyList(),
-                            statusMessage = err.message ?: "Søk feilet",
-                        )
-                    }
+                    _uiState.update { it.copy(isSearching = false, searchResults = emptyList(), statusMessage = err.message ?: "Søk feilet") }
                 }
         }
     }
@@ -636,12 +672,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         )
         val updated = listOf(post) + _uiState.value.huntingPosts
         repository.savePosts(updated)
-        _uiState.update {
-            it.copy(
-                huntingPosts = updated,
-                statusMessage = "Lagret «${post.name}»",
-            )
-        }
+        _uiState.update { it.copy(huntingPosts = updated, statusMessage = "Lagret «${post.name}»") }
     }
 
     fun deleteHuntingPost(id: String) {
@@ -659,12 +690,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 val newItems = imported.filterNot { it.id in existingIds }
                 val merged = newItems + _uiState.value.huntingPosts
                 repository.savePosts(merged)
-                _uiState.update {
-                    it.copy(
-                        huntingPosts = merged,
-                        statusMessage = "Importerte ${newItems.size} nye poster",
-                    )
-                }
+                _uiState.update { it.copy(huntingPosts = merged, statusMessage = "Importerte ${newItems.size} nye poster") }
             }
             .onFailure {
                 _uiState.update { it.copy(statusMessage = "Kunne ikke lese postfilen (ugyldig format)") }

@@ -20,6 +20,7 @@
     showDistanceRings: false,
     showOwnTrack: true,
     showLiveData: true,
+    showPropLine: true,
     showTerrainBanner: true,
     chatNotifications: true,
     twilightMode: false,
@@ -27,10 +28,13 @@
     isMeasuring: false,
     measurePoints: [],
     gps: null,
+    altitudeM: null,
     ownTrack: [],
+    ownDistM: 0,
     wind: null,
+    sun: null,
     posts: JSON.parse(localStorage.getItem(STORAGE_POSTS) || '[]'),
-    team: JSON.parse(localStorage.getItem(STORAGE_TEAM) || '{"enabled":false,"code":"nasost-jakt","name":""}'),
+    team: JSON.parse(localStorage.getItem(STORAGE_TEAM) || '{"enabled":false,"code":"nasost-jakt","name":"","status":"På post"}'),
     teamMembers: [],
     teamChats: JSON.parse(localStorage.getItem(STORAGE_CHATS) || '[]'),
     unreadChatCount: 0,
@@ -245,6 +249,15 @@
     }
   }
 
+  function updatePropLine() {
+    const el = document.getElementById('current-prop-text');
+    if (!state.showLiveData || !state.showPropLine) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+  }
+
   // GPS tracking
   let lastPropLookup = 0;
   if ('geolocation' in navigator) {
@@ -253,10 +266,14 @@
         const lat = pos.coords.latitude;
         const lon = pos.coords.longitude;
         state.gps = { lat, lon };
+        if (pos.coords.altitude !== null && !isNaN(pos.coords.altitude)) {
+          state.altitudeM = Math.round(pos.coords.altitude);
+        }
         if (state.followGps) map.setView([lat, lon], Math.max(map.getZoom(), 14));
 
         const last = state.ownTrack[state.ownTrack.length - 1];
         if (!last || map.distance([last[0], last[1]], [lat, lon]) >= 12) {
+          if (last) state.ownDistM += Math.round(map.distance([last[0], last[1]], [lat, lon]));
           state.ownTrack.push([lat, lon]);
           ownTrackLayer.clearLayers();
           if (state.ownTrack.length >= 2) {
@@ -266,6 +283,15 @@
 
         renderGpsOverlays();
         updateTerrainBanner();
+
+        const terr = evaluateTerrain(lat, lon);
+        if (terr && terr.inside && state.showLiveData && state.showPropLine) {
+          const cur = document.getElementById('current-prop-text').textContent;
+          if (cur.startsWith('Søker') || cur.startsWith('GPS:')) {
+            const altStr = state.altitudeM !== null ? ` • ${state.altitudeM} moh` : '';
+            document.getElementById('current-prop-text').textContent = `Du står på: Drangedal ${terr.parcel}${altStr}`;
+          }
+        }
 
         const now = Date.now();
         if (state.showLiveData && now - lastPropLookup > 15000) {
@@ -315,13 +341,43 @@
       document.getElementById('yr-summary').textContent = `${state.wind.speedMs.toFixed(1)} m/s • ${Math.round(state.wind.tempC)}°`;
       renderGpsOverlays();
     } catch {}
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const sr = await fetch(`https://api.met.no/weatherapi/sunrise/3.0/sun?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&date=${today}&offset=%2B01:00`);
+      const sd = await sr.json();
+      const props = sd.properties || {};
+      state.sun = {
+        rise: (props.sunrise?.time || '').slice(11, 16) || '--:--',
+        set: (props.sunset?.time || '').slice(11, 16) || '--:--',
+      };
+    } catch {}
   }
   fetchWeather();
 
-  // Posts rendering
+  // Posts rendering (with 150m safety circles, 90-deg safe sector, and Skuddplass flight arrow)
   function renderPosts() {
     postsLayer.clearLayers();
     state.posts.forEach((p) => {
+      if (p.category === 'Sikkerhetssone') {
+        L.circle([p.lat, p.lon], {
+          radius: p.safetyRadiusMeters || 150,
+          color: '#b91c1c', weight: 2, fillColor: '#dc2626', fillOpacity: 0.22
+        }).addTo(postsLayer);
+      }
+      if (p.category === 'Jaktpost' && p.safeSectorCenterDeg !== undefined && p.safeSectorCenterDeg !== null) {
+        const pts = [[p.lat, p.lon]];
+        for (let a = p.safeSectorCenterDeg - 45; a <= p.safeSectorCenterDeg + 45; a += 10) {
+          pts.push(offsetLatLon(p.lat, p.lon, (a + 360) % 360, 180));
+        }
+        pts.push([p.lat, p.lon]);
+        L.polygon(pts, { color: '#15803d', weight: 1.5, fillColor: '#16a34a', fillOpacity: 0.22 }).addTo(postsLayer);
+      }
+      if (p.category === 'Skuddplass' && p.flightBearingDeg !== undefined && p.flightBearingDeg !== null) {
+        const tip = offsetLatLon(p.lat, p.lon, p.flightBearingDeg, 160);
+        const lw = offsetLatLon(tip[0], tip[1], (p.flightBearingDeg + 150) % 360, 28);
+        const rw = offsetLatLon(tip[0], tip[1], (p.flightBearingDeg + 210) % 360, 28);
+        L.polyline([[p.lat, p.lon], tip, lw, tip, rw], { color: '#dc2626', weight: 3.5 }).addTo(postsLayer);
+      }
       const m = L.circleMarker([p.lat, p.lon], {
         radius: 8, color: '#ffffff', weight: 2, fillColor: '#D97724', fillOpacity: 0.95
       }).addTo(postsLayer);
@@ -349,7 +405,7 @@
         fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
           method: 'POST',
           headers: { 'Title': 'NasOstPos' },
-          body: JSON.stringify({ name: state.team.name, lat: state.gps.lat, lon: state.gps.lon, updatedAtMillis: now }),
+          body: JSON.stringify({ name: state.team.name, lat: state.gps.lat, lon: state.gps.lon, updatedAtMillis: now, status: state.team.status || 'På post' }),
         }).catch(() => {});
       }
     }
@@ -522,18 +578,23 @@
   document.getElementById('nav-settings').onclick = () => {
     openSheet('Innstillinger', `
       <label class="row-toggle"><span>Vis live-data (vær, jaktlag, oppslag)</span><input type="checkbox" id="s-live" ${state.showLiveData ? 'checked' : ''}></label>
+      <label class="row-toggle"><span>Vis posisjonslinje (Du står på…)</span><input type="checkbox" id="s-prop" ${state.showPropLine ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Vis terrengstatus (innenfor/utenfor)</span><input type="checkbox" id="s-terr" ${state.showTerrainBanner ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Varsle ved ny lag-melding</span><input type="checkbox" id="s-chat" ${state.chatNotifications ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Skumringsmodus (rødt nattfilter)</span><input type="checkbox" id="s-twi" ${state.twilightMode ? 'checked' : ''}></label>
       <hr>
-      <div style="font-size:13px;color:#6b7280;">Laget av Nils Naas 2026 • NåsØst Web (PWA)</div>
+      <div style="font-size:13px;color:#6b7280;">Laget av Nils Naas 2026 • NåsØst Web v3.0 (PWA)</div>
     `, (b) => {
       b.querySelector('#s-live').onchange = (e) => {
         state.showLiveData = e.target.checked;
         document.getElementById('yr-btn').classList.toggle('hidden', !state.showLiveData);
-        document.getElementById('current-prop-text').classList.toggle('hidden', !state.showLiveData);
+        updatePropLine();
         syncMapLayers();
         renderGpsOverlays();
+      };
+      b.querySelector('#s-prop').onchange = (e) => {
+        state.showPropLine = e.target.checked;
+        updatePropLine();
       };
       b.querySelector('#s-terr').onchange = (e) => { state.showTerrainBanner = e.target.checked; updateTerrainBanner(); };
       b.querySelector('#s-chat').onchange = (e) => {
@@ -550,12 +611,13 @@
   };
 
   document.getElementById('yr-btn').onclick = () => {
+    const sunHtml = state.sun ? `<div class="list-item"><strong>Sol opp: ${state.sun.rise}</strong><strong>Sol ned: ${state.sun.set}</strong></div>` : '';
     const rows = (state.wind?.hourly || []).map((h) => {
       const time = (h.time || '').slice(11, 16);
       const det = h.data.instant.details;
       return `<div class="list-item"><strong>${time}</strong><span>${det.wind_speed} m/s</span><strong>${Math.round(det.air_temperature)}°</strong></div>`;
     }).join('') || '<p>Ingen værdata tilgjengelig ennå.</p>';
-    openSheet('Værmelding (Yr / MET)', rows);
+    openSheet('Værmelding (Yr / MET)', sunHtml + rows);
   };
 
   function updateChatBadge() {
@@ -605,7 +667,16 @@
       <input id="tm-name" class="input" placeholder="Ditt navn (f.eks. Nils)" value="${state.team.name || ''}">
       <input id="tm-code" class="input" placeholder="Lagkode (f.eks. nasost-jakt)" value="${state.team.code || ''}">
       <label class="row-toggle"><span>Koble til jaktlag</span><input type="checkbox" id="tm-en" ${state.team.enabled ? 'checked' : ''}></label>
+      <select id="tm-status" class="input">
+        <option value="På post" ${(state.team.status || 'På post') === 'På post' ? 'selected' : ''}>Status: På post</option>
+        <option value="Går på los" ${state.team.status === 'Går på los' ? 'selected' : ''}>Status: Går på los</option>
+        <option value="Pause / ferdig" ${state.team.status === 'Pause / ferdig' ? 'selected' : ''}>Status: Pause / ferdig</option>
+      </select>
       <button id="tm-save" class="btn">Lagre og synkroniser</button>
+      <div style="display:flex;gap:8px;">
+        <button id="tm-sos-shot" class="btn secondary" style="flex:1;" type="button">Skutt / Hjelp</button>
+        <button id="tm-sos-track" class="btn secondary" style="flex:1;" type="button">Ettersøk</button>
+      </div>
       <hr>
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong>Lag-chat</strong>
@@ -625,13 +696,23 @@
           name: b.querySelector('#tm-name').value.trim(),
           code: b.querySelector('#tm-code').value.trim(),
           enabled: b.querySelector('#tm-en').checked,
+          status: b.querySelector('#tm-status').value,
         };
         localStorage.setItem(STORAGE_TEAM, JSON.stringify(state.team));
         if (state.team.enabled && state.chatNotifications && 'Notification' in window && Notification.permission === 'default') {
           Notification.requestPermission().catch(() => {});
         }
+        lastPosPublishMs = 0;
         syncTeam();
         closeSheet();
+      };
+      b.querySelector('#tm-sos-shot').onclick = () => {
+        const pt = state.gps || { lat: 59.155, lon: 9.055 };
+        sendChatPayload(`Skutt vilt – trenger hjelp! Posisjon: ${pt.lat.toFixed(5)}, ${pt.lon.toFixed(5)}`, null);
+      };
+      b.querySelector('#tm-sos-track').onclick = () => {
+        const pt = state.gps || { lat: 59.155, lon: 9.055 };
+        sendChatPayload(`Ettersøk pågår! Posisjon: ${pt.lat.toFixed(5)}, ${pt.lon.toFixed(5)}`, null);
       };
       b.querySelector('#tm-clear').onclick = async () => {
         if (!state.team.code) return;
@@ -752,7 +833,40 @@
         <button class="btn secondary" onclick="window.__delPost(${idx})">Slett</button>
       </div>
     `).join('') || '<p>Ingen lagrede poster ennå.</p>';
-    openSheet(`Poster (${state.posts.length})`, list);
+    openSheet(`Poster (${state.posts.length})`, `
+      <div style="display:flex;gap:8px;">
+        <button id="p-cloud-up" class="btn" style="flex:1;" type="button">Del poster i sky</button>
+        <button id="p-cloud-down" class="btn secondary" style="flex:1;" type="button">Hent fra laget</button>
+      </div>
+      ${list}
+    `, (b) => {
+      b.querySelector('#p-cloud-up').onclick = async () => {
+        if (!state.team.code) { alert('Sett lagkode under Jaktlag først.'); return; }
+        const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') + '_sharedposts';
+        await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
+          method: 'POST', headers: { 'Title': 'NasOstChat' }, body: JSON.stringify(state.posts)
+        });
+        alert(`Lastet opp ${state.posts.length} poster til laget!`);
+      };
+      b.querySelector('#p-cloud-down').onclick = async () => {
+        if (!state.team.code) { alert('Sett lagkode under Jaktlag først.'); return; }
+        const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') + '_sharedposts';
+        const r = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}/json?poll=1`);
+        const text = await r.text();
+        let cloud = [];
+        text.split('\n').forEach((line) => {
+          if (!line.trim()) return;
+          try { cloud = JSON.parse(JSON.parse(line).message); } catch {}
+        });
+        if (!cloud.length) { alert('Ingen delte poster funnet.'); return; }
+        const ids = new Set(state.posts.map((x) => x.id));
+        const added = cloud.filter((x) => !ids.has(x.id));
+        state.posts = [...added, ...state.posts];
+        localStorage.setItem(STORAGE_POSTS, JSON.stringify(state.posts));
+        renderPosts();
+        document.getElementById('nav-posts').click();
+      };
+    });
   };
   window.__goPost = (lat, lon) => { state.followGps = false; map.setView([lat, lon], 16); closeSheet(); };
   window.__delPost = (idx) => { state.posts.splice(idx, 1); localStorage.setItem(STORAGE_POSTS, JSON.stringify(state.posts)); renderPosts(); document.getElementById('nav-posts').click(); };

@@ -81,4 +81,50 @@ class WeatherApi {
             }
         }
     }
+
+    /**
+     * Fetches sunrise and sunset times from MET Sunrise 3.0 API.
+     */
+    suspend fun fetchSunrise(lat: Double, lon: Double): Result<SunInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+            val offsetHours = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 3_600_000
+            val offsetStr = String.format(Locale.US, "%+03d:00", offsetHours)
+            val urlString = String.format(
+                Locale.US,
+                "https://api.met.no/weatherapi/sunrise/3.0/sun?lat=%.4f&lon=%.4f&date=%s&offset=%s",
+                lat,
+                lon,
+                today,
+                java.net.URLEncoder.encode(offsetStr, "UTF-8"),
+            )
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "NasOst-Android/1.0 github.com/nilsnaas/Nasost")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                if (conn.responseCode !in 200..299) {
+                    throw IllegalStateException("MET Sunrise HTTP ${conn.responseCode}")
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val props = json.parseToJsonElement(body).jsonObject["properties"]?.jsonObject
+                    ?: throw IllegalStateException("Mangler soldata")
+
+                fun hhmm(iso: String?): String {
+                    if (iso.isNullOrBlank()) return "--:--"
+                    val tIdx = iso.indexOf('T')
+                    return if (tIdx >= 0 && iso.length >= tIdx + 6) iso.substring(tIdx + 1, tIdx + 6) else iso
+                }
+
+                val rise = hhmm(props["sunrise"]?.jsonObject?.get("time")?.jsonPrimitive?.content)
+                val set = hhmm(props["sunset"]?.jsonObject?.get("time")?.jsonPrimitive?.content)
+                SunInfo(sunriseTime = rise, sunsetTime = set)
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
 }

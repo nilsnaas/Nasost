@@ -26,6 +26,7 @@ class TeamLocationSync {
         memberName: String,
         lat: Double,
         lon: Double,
+        status: String = "På post",
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (teamCode.isBlank() || memberName.isBlank()) return@runCatching
@@ -35,11 +36,51 @@ class TeamLocationSync {
                     lat = lat,
                     lon = lon,
                     updatedAtMillis = System.currentTimeMillis(),
+                    status = status,
                 ),
             )
             postToTopic(teamCode, title = "NasOstPos", payload = payload)
         }
     }
+
+    suspend fun publishSharedPosts(teamCode: String, posts: List<HuntingPost>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (teamCode.isBlank()) return@runCatching
+                val payload = json.encodeToString(posts)
+                postToTopic("${teamCode}_sharedposts", title = "NasOstChat", payload = payload)
+            }
+        }
+
+    suspend fun fetchSharedPosts(teamCode: String): Result<List<HuntingPost>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (teamCode.isBlank()) return@runCatching emptyList()
+                val topic = URLEncoder.encode(topicName("${teamCode}_sharedposts"), "UTF-8")
+                val conn = (URL("https://nasost-relay.nilsnaas.workers.dev/$topic/json?poll=1").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "NasOst-Android/1.0")
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching emptyList()
+                    val lines = conn.inputStream.bufferedReader().readLines()
+                    var latestPosts: List<HuntingPost> = emptyList()
+                    for (line in lines) {
+                        if (line.isBlank()) continue
+                        runCatching {
+                            val ev = json.parseToJsonElement(line).jsonObject
+                            val msg = ev["message"]?.jsonPrimitive?.content ?: return@runCatching
+                            latestPosts = json.decodeFromString<List<HuntingPost>>(msg)
+                        }
+                    }
+                    latestPosts
+                } finally {
+                    conn.disconnect()
+                }
+            }
+        }
 
     suspend fun publishChatMessage(
         teamCode: String,

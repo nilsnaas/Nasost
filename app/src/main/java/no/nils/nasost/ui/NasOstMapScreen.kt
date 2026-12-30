@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Group
@@ -114,10 +115,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import no.nils.nasost.data.GpxParser
+import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
 import no.nils.nasost.data.LatLon
 import no.nils.nasost.data.PostCategory
 import no.nils.nasost.data.PropertyInfo
+import no.nils.nasost.data.SunInfo
 import no.nils.nasost.data.TerrainStatus
 import no.nils.nasost.data.WindInfo
 import no.nils.nasost.map.KartverketBaseLayer
@@ -137,6 +141,8 @@ import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.ScaleBarOverlay
 import org.osmdroid.views.overlay.TilesOverlay
 import org.osmdroid.views.overlay.compass.CompassOverlay
+import org.osmdroid.views.overlay.compass.IOrientationConsumer
+import org.osmdroid.views.overlay.compass.IOrientationProvider
 import org.osmdroid.views.overlay.compass.InternalCompassOrientationProvider
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
@@ -179,6 +185,20 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()?.let { text ->
                 viewModel.importPostsFromJson(text)
+            }
+        }
+    }
+
+    val importGpxLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    GpxParser.parseTrack(stream)
+                }
+            }.getOrNull()?.let { track ->
+                viewModel.addGpxTrack(track)
             }
         }
     }
@@ -226,6 +246,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 viewModel.updateGpsLocation(
                     lat = location.latitude,
                     lon = location.longitude,
+                    altitudeMeters = if (location.hasAltitude()) location.altitude.toInt() else null,
                     lookupProperty = shouldLookup,
                 )
             }
@@ -240,7 +261,12 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER),
                 ).maxByOrNull { it.time }
                 bestLast?.let { loc ->
-                    viewModel.updateGpsLocation(loc.latitude, loc.longitude, lookupProperty = true)
+                    viewModel.updateGpsLocation(
+                        lat = loc.latitude,
+                        lon = loc.longitude,
+                        altitudeMeters = if (loc.hasAltitude()) loc.altitude.toInt() else null,
+                        lookupProperty = true,
+                    )
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -274,6 +300,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var measureOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
     var scentAndRingsRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
     var ownTrackRef by remember { mutableStateOf<Polyline?>(null) }
+    var gpxTracksRef by remember { mutableStateOf<List<Polyline>>(emptyList()) }
+    var dogOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
 
     var showLayersSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -561,8 +589,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         context = context,
                         name = member.name,
                         showLabel = state.showPostLabels,
+                        status = member.status,
                     )
-                    title = "Jeger: ${member.name}"
+                    title = "Jeger: ${member.name} (${member.status})"
                     snippet = if (minsAgo == 0L) "Oppdatert nå" else "$minsAgo min siden"
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 }
@@ -672,6 +701,83 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             ownTrackRef = line
         }
         map.invalidate()
+    }
+
+    // Render imported Garmin Astro GPX tracks
+    LaunchedEffect(state.gpxTracks, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        gpxTracksRef.forEach { map.overlays.remove(it) }
+        val lines = state.gpxTracks.map { trk ->
+            Polyline(map).apply {
+                setPoints(trk.points.map { it.toGeoPoint() })
+                outlinePaint.color = AndroidColor.rgb(168, 85, 247)
+                outlinePaint.strokeWidth = 6f
+                title = trk.name
+            }
+        }
+        lines.forEach { map.overlays.add(it) }
+        gpxTracksRef = lines
+        map.invalidate()
+    }
+
+    // Render Traccar 4G dog markers & track
+    LaunchedEffect(state.dogs, state.dogTrack, state.showLiveData, state.showPostLabels, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        dogOverlaysRef.forEach { map.overlays.remove(it) }
+        val overlays = mutableListOf<Overlay>()
+        if (state.showLiveData && state.dogTraccarEnabled) {
+            if (state.dogTrack.size >= 2) {
+                val trackLine = Polyline(map).apply {
+                    setPoints(state.dogTrack.map { it.toGeoPoint() })
+                    outlinePaint.color = AndroidColor.rgb(37, 99, 235)
+                    outlinePaint.strokeWidth = 5f
+                }
+                overlays.add(trackLine)
+            }
+            state.dogs.forEach { dog ->
+                val m = Marker(map).apply {
+                    position = GeoPoint(dog.lat, dog.lon)
+                    icon = MarkerIconFactory.createDogIcon(
+                        context = context,
+                        name = dog.name,
+                        isInLos = dog.isInLos,
+                        showLabel = state.showPostLabels,
+                    )
+                    val losText = if (dog.isInLos) "LOS / søk" else "Løper"
+                    title = "Hund: ${dog.name} ($losText)"
+                    snippet = String.format(Locale.US, "%.1f km/t", dog.speedKmh)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                }
+                overlays.add(m)
+            }
+        }
+        overlays.forEach { map.overlays.add(it) }
+        dogOverlaysRef = overlays
+        map.invalidate()
+    }
+
+    // Compass heading-up map rotation
+    DisposableEffect(state.compassRotationEnabled, mapViewRef) {
+        val map = mapViewRef
+        var provider: InternalCompassOrientationProvider? = null
+        if (state.compassRotationEnabled && map != null) {
+            provider = InternalCompassOrientationProvider(context).apply {
+                startOrientationProvider(
+                    object : IOrientationConsumer {
+                        override fun onOrientationChanged(orientation: Float, source: IOrientationProvider?) {
+                            map.mapOrientation = -orientation
+                            map.invalidate()
+                        }
+                    },
+                )
+            }
+        } else if (map != null) {
+            map.mapOrientation = 0f
+            map.invalidate()
+        }
+        onDispose {
+            provider?.stopOrientationProvider()
+        }
     }
 
     // Toggle GPS follow mode
@@ -813,13 +919,25 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                             fontWeight = FontWeight.Bold,
                         )
                         val prop = state.currentProperty
-                        if (state.showLiveData) {
+                        if (state.showLiveData && state.showCurrentPropertyLine) {
+                            val altSuffix = state.currentAltitudeMeters?.let { " • $it moh" }.orEmpty()
+                            val lineText = when {
+                                prop != null -> "Du står på: ${prop.fullLabel}$altSuffix"
+                                state.terrainStatus is TerrainStatus.Inside -> {
+                                    val inside = state.terrainStatus as TerrainStatus.Inside
+                                    "Du står på: Drangedal ${inside.matrikkelnummer}$altSuffix"
+                                }
+                                state.currentGpsLat != null -> String.format(
+                                    Locale.US,
+                                    "GPS: %.4f, %.4f$altSuffix",
+                                    state.currentGpsLat,
+                                    state.currentGpsLon,
+                                )
+                                hasLocationPermission -> "Søker etter GPS-signal…"
+                                else -> "Trykk på kartet for eiendom"
+                            }
                             Text(
-                                text = when {
-                                    prop != null -> "Du står på: ${prop.fullLabel}"
-                                    hasLocationPermission -> "Søker etter GPS-signal…"
-                                    else -> "Trykk på kartet for eiendom"
-                                },
+                                text = lineText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium,
@@ -905,6 +1023,15 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         }
                     }
                 }
+            }
+
+            SmallFloatingActionButton(
+                onClick = { viewModel.setCompassRotationEnabled(!state.compassRotationEnabled) },
+                shape = CircleShape,
+                containerColor = if (state.compassRotationEnabled) MaterialTheme.colorScheme.secondary else darkFabColor,
+                contentColor = Color.White,
+            ) {
+                Icon(Icons.Default.Explore, contentDescription = "Roter kart etter kompass")
             }
 
             SmallFloatingActionButton(
@@ -1111,6 +1238,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             SettingsSheetContent(
                 state = state,
                 onToggleLiveData = viewModel::setShowLiveData,
+                onToggleCurrentPropertyLine = viewModel::setShowCurrentPropertyLine,
                 onToggleTerrainStatusBanner = viewModel::setShowTerrainStatusBanner,
                 onToggleOutOfBoundsAlert = viewModel::setOutOfBoundsAlertEnabled,
                 onToggleChatNotifications = viewModel::setChatNotificationsEnabled,
@@ -1170,6 +1298,11 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onImportFile = {
                     importPostsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
+                onSyncToCloud = viewModel::syncPostsToCloud,
+                onFetchFromCloud = viewModel::fetchPostsFromCloud,
+                onImportGpx = {
+                    importGpxLauncher.launch(arrayOf("*/*"))
+                },
             )
         }
     }
@@ -1181,6 +1314,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onApply = { enabled, code, name ->
                     viewModel.configureTeamSync(enabled, code, name)
                 },
+                onSetHunterStatus = viewModel::setHunterStatus,
+                onQuickAlert = viewModel::sendQuickAlert,
+                onConfigureDog = viewModel::configureDogTraccar,
                 onSendChat = viewModel::sendTeamChatMessage,
                 onClearChat = viewModel::clearTeamChat,
                 onJumpToMember = { lat, lon ->
@@ -1196,6 +1332,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         ModalBottomSheet(onDismissRequest = { showWeatherSheet = false }) {
             WeatherSheetContent(
                 wind = state.windInfo,
+                sun = state.sunInfo,
                 onRefresh = {
                     val lat = state.currentGpsLat ?: state.terrainCenter.lat
                     val lon = state.currentGpsLon ?: state.terrainCenter.lon
@@ -1344,6 +1481,7 @@ private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
 @Composable
 private fun WeatherSheetContent(
     wind: WindInfo?,
+    sun: SunInfo?,
     onRefresh: () -> Unit,
 ) {
     Column(
@@ -1364,6 +1502,14 @@ private fun WeatherSheetContent(
                         text = "${weatherLabelFromSymbol(wind.symbolCode)} • ${String.format(Locale.US, "%.1f", wind.temperatureC)}°C • Vind ${String.format(Locale.US, "%.1f", wind.speedMs)} m/s fra ${wind.cardinalFrom}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (sun != null) {
+                    Text(
+                        text = "Sol opp: ${sun.sunriseTime} • Sol ned: ${sun.sunsetTime}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
@@ -1758,6 +1904,16 @@ private fun LayersSheetContent(
         LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
         LayerToggleRow("Vis mitt spor", state.showOwnTrack, onToggleOwnTrack)
         LayerToggleRow("Vis navn på poster & jegere", state.showPostLabels, onTogglePostLabels)
+        if (state.ownTrack.isNotEmpty() || state.currentAltitudeMeters != null) {
+            val km = String.format(Locale.US, "%.2f km", state.ownTrackDistanceMeters / 1000.0)
+            val alt = state.currentAltitudeMeters?.let { "$it moh" } ?: "-- moh"
+            Text(
+                text = "Tur i dag: $km • Høyde: $alt",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         if (state.ownTrack.isNotEmpty()) {
             TextButton(onClick = onClearOwnTrack) {
                 Text("Tøm mitt spor (${state.ownTrack.size} punkt)")
@@ -1772,6 +1928,7 @@ private fun LayersSheetContent(
 private fun SettingsSheetContent(
     state: NasOstUiState,
     onToggleLiveData: (Boolean) -> Unit,
+    onToggleCurrentPropertyLine: (Boolean) -> Unit,
     onToggleTerrainStatusBanner: (Boolean) -> Unit,
     onToggleOutOfBoundsAlert: (Boolean) -> Unit,
     onToggleChatNotifications: (Boolean) -> Unit,
@@ -1781,12 +1938,14 @@ private fun SettingsSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Innstillinger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
+        LayerToggleRow("Vis posisjonslinje (Du står på…)", state.showCurrentPropertyLine, onToggleCurrentPropertyLine)
         LayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)
         LayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
         LayerToggleRow("Varsle ved ny lag-melding", state.chatNotificationsEnabled, onToggleChatNotifications)
@@ -1906,6 +2065,9 @@ private fun HuntingPostsSheetContent(
     onDeletePost: (String) -> Unit,
     onExportAll: () -> Unit,
     onImportFile: () -> Unit,
+    onSyncToCloud: () -> Unit,
+    onFetchFromCloud: () -> Unit,
+    onImportGpx: () -> Unit,
 ) {
     val timeFormat = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
 
@@ -1914,9 +2076,25 @@ private fun HuntingPostsSheetContent(
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Lagrede poster & skuddplasser (${posts.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onSyncToCloud,
+                enabled = posts.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Del poster i sky")
+            }
+            OutlinedButton(
+                onClick = onFetchFromCloud,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Hent fra laget")
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
@@ -1924,17 +2102,23 @@ private fun HuntingPostsSheetContent(
                 enabled = posts.isNotEmpty(),
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Eksporter alle")
+                Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Fil")
             }
             OutlinedButton(
                 onClick = onImportFile,
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Importer fil")
+                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("JSON")
+            }
+            OutlinedButton(
+                onClick = onImportGpx,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("GPX-spor")
             }
         }
 
@@ -2002,6 +2186,9 @@ private fun HuntingPostsSheetContent(
 private fun TeamSyncSheetContent(
     state: NasOstUiState,
     onApply: (enabled: Boolean, teamCode: String, memberName: String) -> Unit,
+    onSetHunterStatus: (HunterStatus) -> Unit,
+    onQuickAlert: (String) -> Unit,
+    onConfigureDog: (enabled: Boolean, url: String, email: String, pass: String) -> Unit,
     onSendChat: (String, String?) -> Unit,
     onClearChat: () -> Unit,
     onJumpToMember: (Double, Double) -> Unit,
@@ -2010,6 +2197,11 @@ private fun TeamSyncSheetContent(
     var enabled by remember { mutableStateOf(state.teamSyncEnabled) }
     var teamCode by remember { mutableStateOf(state.teamCode) }
     var memberName by remember { mutableStateOf(state.memberName) }
+    var dogEnabled by remember { mutableStateOf(state.dogTraccarEnabled) }
+    var dogUrl by remember { mutableStateOf(state.dogTraccarUrl) }
+    var dogEmail by remember { mutableStateOf(state.dogTraccarEmail) }
+    var dogPass by remember { mutableStateOf(state.dogTraccarPassword) }
+    var showDogConfig by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var previewRotation by remember { mutableIntStateOf(0) }
@@ -2068,6 +2260,66 @@ private fun TeamSyncSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Lagre og synkroniser")
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HunterStatus.entries.forEach { st ->
+                FilterChip(
+                    selected = state.hunterStatus == st,
+                    onClick = { onSetHunterStatus(st) },
+                    label = { Text(st.label, maxLines = 1) },
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { onQuickAlert("Skutt vilt – trenger hjelp") },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Skutt / Hjelp", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { onQuickAlert("Ettersøk pågår") },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Ettersøk", maxLines = 1)
+            }
+        }
+
+        TextButton(onClick = { showDogConfig = !showDogConfig }) {
+            Text(if (showDogConfig) "Skjul hundetracker (Traccar)" else "Koble til 4G-hundetracker (Traccar)")
+        }
+
+        if (showDogConfig) {
+            OutlinedTextField(
+                value = dogUrl,
+                onValueChange = { dogUrl = it },
+                label = { Text("Traccar URL (f.eks. https://...)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = dogEmail,
+                onValueChange = { dogEmail = it },
+                label = { Text("Traccar e-post / brukernavn") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = dogPass,
+                onValueChange = { dogPass = it },
+                label = { Text("Traccar passord") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LayerToggleRow("Vis hund på kartet", dogEnabled) { dogEnabled = it }
+            Button(
+                onClick = { onConfigureDog(dogEnabled, dogUrl, dogEmail, dogPass) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Lagre hundetracker")
+            }
         }
 
         if (state.teamMembers.isNotEmpty()) {

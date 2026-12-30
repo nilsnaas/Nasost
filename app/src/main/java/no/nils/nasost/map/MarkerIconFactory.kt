@@ -110,6 +110,7 @@ object MarkerIconFactory {
         context: Context,
         name: String,
         showLabel: Boolean = true,
+        status: String = "På post",
     ): Drawable {
         val density = context.resources.displayMetrics.density
         val circleSize = (36 * density).toInt()
@@ -160,7 +161,11 @@ object MarkerIconFactory {
             isFakeBoldText = true
         }
         val activeDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(34, 197, 94)
+            color = when {
+                status.contains("los", ignoreCase = true) -> Color.rgb(245, 158, 11)
+                status.contains("ferdig", ignoreCase = true) || status.contains("pause", ignoreCase = true) -> Color.rgb(156, 163, 175)
+                else -> Color.rgb(34, 197, 94)
+            }
             style = Paint.Style.FILL
         }
 
@@ -190,6 +195,60 @@ object MarkerIconFactory {
             canvas.drawText(cleanLabel, cx, ly, labelPaint)
         }
 
+        return BitmapDrawable(context.resources, bitmap)
+    }
+
+    fun createDogIcon(
+        context: Context,
+        name: String,
+        isInLos: Boolean,
+        showLabel: Boolean = true,
+    ): Drawable {
+        val density = context.resources.displayMetrics.density
+        val circleSize = (36 * density).toInt()
+        val cleanLabel = if (showLabel) name.trim().take(16) else ""
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val labelWidth = if (cleanLabel.isNotEmpty()) (labelPaint.measureText(cleanLabel) + 12f * density).toInt() else 0
+        val labelHeight = if (cleanLabel.isNotEmpty()) (18f * density).toInt() else 0
+        val width = maxOf(circleSize, labelWidth)
+        val height = circleSize + if (labelHeight > 0) labelHeight + (3 * density).toInt() else 0
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = width / 2f
+        val cy = circleSize / 2f
+        val radius = circleSize * 0.39f
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isInLos) Color.rgb(220, 38, 38) else Color.rgb(37, 99, 235)
+            style = Paint.Style.FILL
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = circleSize * 0.40f
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+
+        canvas.drawCircle(cx, cy, radius + 2.5f * density, borderPaint)
+        canvas.drawCircle(cx, cy, radius, fillPaint)
+        val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText("H", cx, textY, textPaint)
+
+        if (cleanLabel.isNotEmpty()) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(215, 17, 24, 39); style = Paint.Style.FILL }
+            val top = circleSize + 2f * density
+            val rect = RectF(cx - labelWidth / 2f, top, cx + labelWidth / 2f, top + labelHeight)
+            canvas.drawRoundRect(rect, 6f * density, 6f * density, bgPaint)
+            val ly = rect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+            canvas.drawText(cleanLabel, cx, ly, labelPaint)
+        }
         return BitmapDrawable(context.resources, bitmap)
     }
 }

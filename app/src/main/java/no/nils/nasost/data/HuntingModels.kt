@@ -87,6 +87,11 @@ data class HourlyForecast(
     val symbolCode: String,
 )
 
+data class SunInfo(
+    val sunriseTime: String,
+    val sunsetTime: String,
+)
+
 data class WindInfo(
     val speedMs: Double,
     val fromDirectionDeg: Double,
@@ -106,11 +111,34 @@ data class WindInfo(
 }
 
 @Serializable
+enum class HunterStatus(val label: String) {
+    PA_POST("På post"),
+    GAR_PA_LOS("Går på los"),
+    FERDIG("Pause / ferdig"),
+}
+
+@Serializable
 data class TeamMemberLocation(
     val name: String,
     val lat: Double,
     val lon: Double,
     val updatedAtMillis: Long,
+    val status: String = "På post",
+)
+
+data class DogLocation(
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val speedKmh: Double,
+    val updatedAtMillis: Long,
+) {
+    val isInLos: Boolean get() = speedKmh in 0.5..6.0
+}
+
+data class GpxTrack(
+    val name: String,
+    val points: List<LatLon>,
 )
 
 @Serializable

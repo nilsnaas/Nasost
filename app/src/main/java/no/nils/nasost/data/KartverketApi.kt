@@ -36,6 +36,9 @@ class KartverketApi {
                 val parsed = json.parseToJsonElement(body)
                 val firstObj = extractFirstPropertyObject(parsed) ?: return@runCatching null
                 val info = parsePropertyObject(firstObj, lat, lon)
+                if (info.gaardsnummer == 0 && info.bruksnummer == 0 && info.matrikkelnummertekst.isBlank()) {
+                    return@runCatching null
+                }
 
                 // Also try to fetch the parcel polygon for visual highlighting on the map
                 val polygon = fetchPolygonAtPoint(lat, lon)
@@ -198,6 +201,10 @@ class KartverketApi {
         return when (element) {
             is JsonArray -> element.firstOrNull()?.let { extractFirstPropertyObject(it) }
             is JsonObject -> {
+                val eiendomArr = element["eiendom"] as? JsonArray
+                if (eiendomArr != null) {
+                    return eiendomArr.firstOrNull()?.jsonObject
+                }
                 val features = element["features"] as? JsonArray
                 if (features != null) {
                     val first = features.firstOrNull()?.jsonObject ?: return null

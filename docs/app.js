@@ -311,9 +311,11 @@
     try {
       const res = await fetch(`https://api.kartverket.no/eiendom/v1/punkt?nord=${lat.toFixed(6)}&ost=${lon.toFixed(6)}&koordsys=4326`);
       const data = await res.json();
-      const first = Array.isArray(data) ? data[0] : (data.features?.[0]?.properties || data);
-      if (!first) return null;
-      const label = `${first.kommunenavn || ''} gnr ${first.gaardsnummer || first.gardsnummer} / bnr ${first.bruksnummer}`.trim();
+      const first = Array.isArray(data) ? data[0] : (data.eiendom?.[0] || data.features?.[0]?.properties || data);
+      const gnr = first?.gaardsnummer ?? first?.gardsnummer;
+      const bnr = first?.bruksnummer;
+      if (!first || (!gnr && !bnr)) return null;
+      const label = `${first.kommunenavn || ''} gnr ${gnr} / bnr ${bnr}`.trim();
       if (isCurrent && state.showLiveData) {
         document.getElementById('current-prop-text').textContent = `Du står på: ${label}`;
       }

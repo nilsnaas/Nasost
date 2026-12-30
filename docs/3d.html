@@ -173,6 +173,7 @@
       <button id="btn-flyfoto" class="chip active" type="button">Flyfoto</button>
       <button id="btn-topo" class="chip" type="button">Topo</button>
       <button id="btn-gray" class="chip" type="button">Gråtone</button>
+      <button id="btn-dem" class="chip active" type="button">1m LiDAR</button>
       <button id="btn-trails" class="chip active" type="button">Traktorveier</button>
       <button id="btn-pitch" class="chip orange" type="button">Tilt 62°</button>
     </div>
@@ -182,6 +183,7 @@
   <script>
     const NASOST_CENTER = [9.055, 59.165];
     let currentBase = 'flyfoto';
+    let useLidarDem = true;
     let showTrails = true;
     let isTilted = true;
     let gpsMarker = null;
@@ -218,6 +220,15 @@
             type: 'raster-dem',
             url: 'https://tiles.mapterhorn.com/tilejson.json',
             encoding: 'terrarium'
+          },
+          'lidar-dem': {
+            type: 'raster-dem',
+            tiles: ['./dem/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            minzoom: 12,
+            maxzoom: 15,
+            bounds: [9.00040, 59.13930, 9.08924, 59.23342],
+            encoding: 'terrarium'
           }
         },
         layers: [
@@ -231,7 +242,7 @@
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
     map.on('load', async () => {
-      map.setTerrain({ source: 'terrain-dem', exaggeration: 1.5 });
+      map.setTerrain({ source: 'lidar-dem', exaggeration: 1.5 });
       if (typeof map.setSky === 'function') {
         map.setSky({
           'sky-color': '#88c6fc',
@@ -298,10 +309,17 @@
         console.warn('Kunne ikke laste traktorveier:', e);
       }
 
-      // Render saved hunting posts from localStorage (shared with 2D PWA)
+      // Render saved hunting posts (from Android ./posts.json or Web localStorage)
       try {
-        const raw = localStorage.getItem('nasost_posts_v1');
-        const posts = raw ? JSON.parse(raw) : [];
+        let posts = [];
+        try {
+          const postRes = await fetch('./posts.json');
+          if (postRes.ok) posts = await postRes.json();
+        } catch (_) {}
+        if (!posts.length) {
+          const raw = localStorage.getItem('nasost_posts_v1');
+          posts = raw ? JSON.parse(raw) : [];
+        }
         posts.forEach((p) => {
           const el = document.createElement('div');
           el.className = 'post-marker';
@@ -316,6 +334,19 @@
       } catch (e) {
         console.warn('Kunne ikke lese lagrede poster:', e);
       }
+
+      // Show initial GPS dot if provided by Android ./gps.json
+      try {
+        const gpsRes = await fetch('./gps.json');
+        if (gpsRes.ok) {
+          const g = await gpsRes.json();
+          if (g && g.lat && g.lon) {
+            const el = document.createElement('div');
+            el.className = 'gps-dot';
+            gpsMarker = new maplibregl.Marker({ element: el }).setLngLat([g.lon, g.lat]).addTo(map);
+          }
+        }
+      } catch (_) {}
     });
 
     function setBase(mode) {
@@ -331,6 +362,14 @@
     document.getElementById('btn-flyfoto').addEventListener('click', () => setBase('flyfoto'));
     document.getElementById('btn-topo').addEventListener('click', () => setBase('topo'));
     document.getElementById('btn-gray').addEventListener('click', () => setBase('gray'));
+
+    document.getElementById('btn-dem').addEventListener('click', () => {
+      useLidarDem = !useLidarDem;
+      map.setTerrain({ source: useLidarDem ? 'lidar-dem' : 'terrain-dem', exaggeration: 1.5 });
+      const btn = document.getElementById('btn-dem');
+      btn.textContent = useLidarDem ? '1m LiDAR' : 'Mapterhorn';
+      btn.classList.toggle('active', useLidarDem);
+    });
 
     document.getElementById('btn-trails').addEventListener('click', () => {
       showTrails = !showTrails;

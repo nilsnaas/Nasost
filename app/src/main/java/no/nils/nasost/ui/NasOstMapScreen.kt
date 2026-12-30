@@ -10,9 +10,16 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.util.Base64
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import android.location.Location
@@ -324,6 +331,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var showTeamSheet by remember { mutableStateOf(false) }
     var showWeatherSheet by remember { mutableStateOf(false) }
     var showQuickActionSheet by remember { mutableStateOf(false) }
+    var show3dDialog by remember { mutableStateOf(false) }
     var selectedPostForAction by remember { mutableStateOf<HuntingPost?>(null) }
     var pendingPostLocation by remember { mutableStateOf<Pair<GeoPoint, String>?>(null) }
     var showOfflineDialog by remember { mutableStateOf(false) }
@@ -1233,6 +1241,15 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             horizontalAlignment = Alignment.End,
         ) {
             SmallFloatingActionButton(
+                onClick = { show3dDialog = true },
+                shape = CircleShape,
+                containerColor = hudOrangeFab,
+                contentColor = Color.White,
+            ) {
+                Text("3D", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+            }
+
+            SmallFloatingActionButton(
                 onClick = { viewModel.setCompassRotationEnabled(!state.compassRotationEnabled) },
                 shape = CircleShape,
                 containerColor = if (state.compassRotationEnabled) hudGreenAccent else darkFabColor,
@@ -1406,6 +1423,14 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     .padding(end = 12.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                SmallFloatingActionButton(
+                    onClick = { show3dDialog = true },
+                    shape = CircleShape,
+                    containerColor = hudOrangeFab,
+                    contentColor = Color.White,
+                ) {
+                    Text("3D", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
                 SmallFloatingActionButton(
                     onClick = { showLayersSheet = true },
                     shape = CircleShape,
@@ -1816,6 +1841,121 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             mapView = mapViewRef,
             onDismiss = { showOfflineDialog = false },
         )
+    }
+
+    if (show3dDialog) {
+        Terrain3dDialog(
+            posts = state.huntingPosts,
+            gpsLat = state.currentGpsLat,
+            gpsLon = state.currentGpsLon,
+            onDismiss = { show3dDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun Terrain3dDialog(
+    posts: List<HuntingPost>,
+    gpsLat: Double?,
+    gpsLon: Double?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val postsJson = remember(posts) {
+        JSONArray().apply {
+            posts.forEach { p ->
+                put(
+                    JSONObject().apply {
+                        put("name", p.name)
+                        put("category", p.category.label)
+                        put("propertyLabel", p.propertyLabel)
+                        put("lat", p.lat)
+                        put("lon", p.lon)
+                    },
+                )
+            }
+        }.toString()
+    }
+    val gpsJson = remember(gpsLat, gpsLon) {
+        if (gpsLat != null && gpsLon != null) {
+            JSONObject().apply {
+                put("lat", gpsLat)
+                put("lon", gpsLon)
+            }.toString()
+        } else {
+            "{}"
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF101812))) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean {
+                                val path = request?.url?.path.orEmpty()
+                                if (path.endsWith("/index.html")) {
+                                    onDismiss()
+                                    return true
+                                }
+                                return false
+                            }
+
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): WebResourceResponse? {
+                                val url = request?.url ?: return null
+                                if (url.host != "nasost.local") return null
+                                val path = url.path?.removePrefix("/") ?: return null
+
+                                if (path == "3d/posts.json" || path == "posts.json") {
+                                    return WebResourceResponse(
+                                        "application/json",
+                                        "utf-8",
+                                        ByteArrayInputStream(postsJson.toByteArray()),
+                                    )
+                                }
+                                if (path == "3d/gps.json" || path == "gps.json") {
+                                    return WebResourceResponse(
+                                        "application/json",
+                                        "utf-8",
+                                        ByteArrayInputStream(gpsJson.toByteArray()),
+                                    )
+                                }
+
+                                val assetPath = when {
+                                    path.startsWith("3d/data/") -> path.removePrefix("3d/")
+                                    path.startsWith("data/") -> path.removePrefix("data/")
+                                    path.startsWith("3d/") -> path
+                                    else -> "3d/$path"
+                                }
+                                val mime = when {
+                                    assetPath.endsWith(".html") -> "text/html"
+                                    assetPath.endsWith(".json") || assetPath.endsWith(".geojson") -> "application/json"
+                                    assetPath.endsWith(".png") -> "image/png"
+                                    else -> "application/octet-stream"
+                                }
+                                return runCatching {
+                                    WebResourceResponse(mime, "utf-8", context.assets.open(assetPath))
+                                }.getOrNull()
+                            }
+                        }
+                        loadUrl("https://nasost.local/3d/index.html")
+                    }
+                },
+            )
+        }
     }
 }
 

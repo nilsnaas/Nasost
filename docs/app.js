@@ -541,7 +541,7 @@
 
   document.getElementById('nav-layers').onclick = () => {
     openSheet('Kartlag', `
-      <label class="row-toggle"><span>Marker 7/5 + + (Nils)</span><input type="checkbox" id="t-nils" ${state.showNilsTerrain ? 'checked' : ''}></label>
+      <label class="row-toggle"><span>Marker 7/5, 7/33, 7/34 (Nils)</span><input type="checkbox" id="t-nils" ${state.showNilsTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Marker 7/6 (Gunnar)</span><input type="checkbox" id="t-gunnar" ${state.showGunnarTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>LiDAR-traktorveier (offline)</span><input type="checkbox" id="t-lidar" ${state.showLidarTrails ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Skogsbilveier og traktorveier</span><input type="checkbox" id="t-roads" ${state.showForestRoads ? 'checked' : ''}></label>

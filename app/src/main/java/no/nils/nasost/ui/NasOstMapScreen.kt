@@ -26,6 +26,10 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -1576,6 +1580,16 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     .background(Color(0x523B0000)),
             )
         }
+
+        if (show3dDialog) {
+            BackHandler { show3dDialog = false }
+            Terrain3dOverlay(
+                posts = state.huntingPosts,
+                gpsLat = state.currentGpsLat,
+                gpsLon = state.currentGpsLon,
+                onDismiss = { show3dDialog = false },
+            )
+        }
     }
 
     if (showLayersSheet) {
@@ -1842,19 +1856,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             onDismiss = { showOfflineDialog = false },
         )
     }
-
-    if (show3dDialog) {
-        Terrain3dDialog(
-            posts = state.huntingPosts,
-            gpsLat = state.currentGpsLat,
-            gpsLon = state.currentGpsLon,
-            onDismiss = { show3dDialog = false },
-        )
-    }
 }
 
 @Composable
-private fun Terrain3dDialog(
+private fun Terrain3dOverlay(
     posts: List<HuntingPost>,
     gpsLat: Double?,
     gpsLon: Double?,
@@ -1887,75 +1892,110 @@ private fun Terrain3dDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF101812)),
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF101812))) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                            ): Boolean {
-                                val path = request?.url?.path.orEmpty()
-                                if (path.endsWith("/index.html")) {
-                                    onDismiss()
-                                    return true
-                                }
-                                return false
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(AndroidColor.rgb(16, 24, 18))
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = true
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): Boolean {
+                            val path = request?.url?.path.orEmpty()
+                            if (path.endsWith("/index.html")) {
+                                onDismiss()
+                                return true
+                            }
+                            return false
+                        }
+
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): WebResourceResponse? {
+                            val url = request?.url ?: return null
+                            if (url.host != "nasost.local") return null
+                            val path = url.path?.removePrefix("/") ?: return null
+                            val corsHeaders = mapOf(
+                                "Access-Control-Allow-Origin" to "*",
+                                "Access-Control-Allow-Methods" to "GET, OPTIONS",
+                            )
+
+                            if (path == "3d/posts.json" || path == "posts.json") {
+                                return WebResourceResponse(
+                                    "application/json",
+                                    "utf-8",
+                                    200,
+                                    "OK",
+                                    corsHeaders,
+                                    ByteArrayInputStream(postsJson.toByteArray()),
+                                )
+                            }
+                            if (path == "3d/gps.json" || path == "gps.json") {
+                                return WebResourceResponse(
+                                    "application/json",
+                                    "utf-8",
+                                    200,
+                                    "OK",
+                                    corsHeaders,
+                                    ByteArrayInputStream(gpsJson.toByteArray()),
+                                )
                             }
 
-                            override fun shouldInterceptRequest(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                            ): WebResourceResponse? {
-                                val url = request?.url ?: return null
-                                if (url.host != "nasost.local") return null
-                                val path = url.path?.removePrefix("/") ?: return null
-
-                                if (path == "3d/posts.json" || path == "posts.json") {
-                                    return WebResourceResponse(
-                                        "application/json",
-                                        "utf-8",
-                                        ByteArrayInputStream(postsJson.toByteArray()),
-                                    )
-                                }
-                                if (path == "3d/gps.json" || path == "gps.json") {
-                                    return WebResourceResponse(
-                                        "application/json",
-                                        "utf-8",
-                                        ByteArrayInputStream(gpsJson.toByteArray()),
-                                    )
-                                }
-
-                                val assetPath = when {
-                                    path.startsWith("3d/data/") -> path.removePrefix("3d/")
-                                    path.startsWith("data/") -> path.removePrefix("data/")
-                                    path.startsWith("3d/") -> path
-                                    else -> "3d/$path"
-                                }
-                                val mime = when {
-                                    assetPath.endsWith(".html") -> "text/html"
-                                    assetPath.endsWith(".json") || assetPath.endsWith(".geojson") -> "application/json"
-                                    assetPath.endsWith(".png") -> "image/png"
-                                    else -> "application/octet-stream"
-                                }
-                                return runCatching {
-                                    WebResourceResponse(mime, "utf-8", context.assets.open(assetPath))
-                                }.getOrNull()
+                            val assetPath = when {
+                                path.startsWith("3d/data/") -> path.removePrefix("3d/")
+                                path.startsWith("data/") -> path.removePrefix("data/")
+                                path.startsWith("3d/") -> path
+                                else -> "3d/$path"
+                            }
+                            val mime = when {
+                                assetPath.endsWith(".html") -> "text/html"
+                                assetPath.endsWith(".js") -> "application/javascript"
+                                assetPath.endsWith(".css") -> "text/css"
+                                assetPath.endsWith(".json") || assetPath.endsWith(".geojson") -> "application/json"
+                                assetPath.endsWith(".png") -> "image/png"
+                                else -> "application/octet-stream"
+                            }
+                            return runCatching {
+                                WebResourceResponse(
+                                    mime,
+                                    "utf-8",
+                                    200,
+                                    "OK",
+                                    corsHeaders,
+                                    context.assets.open(assetPath),
+                                )
+                            }.getOrElse {
+                                WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    404,
+                                    "Not Found",
+                                    corsHeaders,
+                                    ByteArrayInputStream(ByteArray(0)),
+                                )
                             }
                         }
-                        loadUrl("https://nasost.local/3d/index.html")
                     }
-                },
-            )
-        }
+                    loadUrl("https://nasost.local/3d/index.html")
+                }
+            },
+        )
     }
 }
 

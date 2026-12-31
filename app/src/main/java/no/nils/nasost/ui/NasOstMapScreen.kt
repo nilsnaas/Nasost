@@ -229,6 +229,18 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
     }
 
+    val importPlacesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()?.let { text ->
+                viewModel.importPlacesFromText(text)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         Configuration.getInstance().apply {
             userAgentValue = "NasOst-Android/1.0"
@@ -1687,6 +1699,26 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     mapViewRef?.mapCenter?.let { c ->
                         pendingNewPlacePoint = GeoPoint(c.latitude, c.longitude)
                     }
+                },
+                onSyncPlacesToCloud = viewModel::syncPlacesToCloud,
+                onFetchPlacesFromCloud = viewModel::fetchPlacesFromCloud,
+                onExportPlacesFile = {
+                    val file = viewModel.exportPlacesFile()
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file,
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "NåsØst stedsnavn")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Del stedsnavn med laget"))
+                },
+                onImportPlacesFile = {
+                    importPlacesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
@@ -3529,6 +3561,10 @@ private fun LayersSheetContent(
     onTogglePostLabels: (Boolean) -> Unit,
     onToggleCustomPlaceNames: (Boolean) -> Unit,
     onAddCustomPlaceAtCenter: () -> Unit,
+    onSyncPlacesToCloud: () -> Unit,
+    onFetchPlacesFromCloud: () -> Unit,
+    onExportPlacesFile: () -> Unit,
+    onImportPlacesFile: () -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -3588,6 +3624,40 @@ private fun LayersSheetContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Legg til nytt stedsnavn i kartsenter")
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = onSyncPlacesToCloud,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Del navn (sky)", fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = onFetchPlacesFromCloud,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Hent fra laget", fontSize = 12.sp)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onExportPlacesFile,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Del fil (.json)", fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = onImportPlacesFile,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Importer JSON/GPX", fontSize = 12.sp)
+            }
         }
         if (state.ownTrack.isNotEmpty() || state.currentAltitudeMeters != null) {
             val km = String.format(Locale.US, "%.2f km", state.ownTrackDistanceMeters / 1000.0)

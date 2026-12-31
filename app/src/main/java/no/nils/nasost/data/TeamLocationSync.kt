@@ -82,6 +82,45 @@ class TeamLocationSync {
             }
         }
 
+    suspend fun publishSharedPlaces(teamCode: String, places: List<CustomPlaceName>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (teamCode.isBlank()) return@runCatching
+                val payload = json.encodeToString(places)
+                postToTopic("${teamCode}_places", title = "NasOstChat", payload = payload)
+            }
+        }
+
+    suspend fun fetchSharedPlaces(teamCode: String): Result<List<CustomPlaceName>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (teamCode.isBlank()) return@runCatching emptyList()
+                val topic = URLEncoder.encode(topicName("${teamCode}_places"), "UTF-8")
+                val conn = (URL("https://nasost-relay.nilsnaas.workers.dev/$topic/json?poll=1").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "NasOst-Android/1.0")
+                }
+                try {
+                    if (conn.responseCode !in 200..299) return@runCatching emptyList()
+                    val lines = conn.inputStream.bufferedReader().readLines()
+                    var latestPlaces: List<CustomPlaceName> = emptyList()
+                    for (line in lines) {
+                        if (line.isBlank()) continue
+                        runCatching {
+                            val ev = json.parseToJsonElement(line).jsonObject
+                            val msg = ev["message"]?.jsonPrimitive?.content ?: return@runCatching
+                            latestPlaces = json.decodeFromString<List<CustomPlaceName>>(msg)
+                        }
+                    }
+                    latestPlaces
+                } finally {
+                    conn.disconnect()
+                }
+            }
+        }
+
     suspend fun publishChatMessage(
         teamCode: String,
         senderName: String,

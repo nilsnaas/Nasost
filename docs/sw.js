@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nasost-pwa-v7';
+const CACHE_NAME = 'nasost-pwa-v8';
 const ASSETS = [
   './',
   './index.html',

@@ -987,8 +987,14 @@
 
     openSheet(`Stedsnavn (${state.places.length})`, `
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-        <button id="pl-exp-json" class="btn" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Eksporter JSON</button>
-        <button id="pl-exp-gpx" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Eksporter GPX</button>
+        <button id="pl-cloud-up" class="btn" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Del til laget (sky)</button>
+        <button id="pl-cloud-down" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Hent fra laget (sky)</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <button id="pl-exp-json" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:11px;">Eksporter JSON</button>
+        <button id="pl-exp-gpx" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:11px;">Eksporter GPX</button>
+        <button id="pl-imp-btn" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:11px;">Importer fil</button>
+        <input id="pl-imp-file" type="file" accept=".json,.gpx,application/json,text/plain" style="display:none;">
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
         <button id="pl-dedup" class="btn-secondary" type="button" style="flex:1;padding:6px 8px;font-size:11px;">Fjern duplikater</button>
@@ -1009,6 +1015,72 @@
       b.querySelector('#pl-f-all').onclick = () => { filterMode = 'all'; renderEditor(b); };
       b.querySelector('#pl-f-kb').onclick = () => { filterMode = 'kartbilde'; renderEditor(b); };
       b.querySelector('#pl-f-dup').onclick = () => { filterMode = 'dups'; renderEditor(b); };
+      b.querySelector('#pl-cloud-up').onclick = async () => {
+        if (!state.team.code) { alert('Sett lagkode under Jaktlag først.'); return; }
+        const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') + '_places';
+        await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
+          method: 'POST', headers: { 'Title': 'NasOstChat' }, body: JSON.stringify(state.places)
+        });
+        alert(`Delte ${state.places.length} stedsnavn med laget.`);
+      };
+      b.querySelector('#pl-cloud-down').onclick = async () => {
+        if (!state.team.code) { alert('Sett lagkode under Jaktlag først.'); return; }
+        const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') + '_places';
+        const res = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}/json?poll=1`);
+        const text = await res.text();
+        let cloud = [];
+        text.split('\n').filter(Boolean).forEach((line) => {
+          try { const ev = JSON.parse(line); if (ev.message) cloud = JSON.parse(ev.message); } catch {}
+        });
+        if (!cloud.length) { alert('Ingen delte stedsnavn funnet for laget.'); return; }
+        const byKey = new Map(state.places.map((p) => [(p.name || '').trim().toLowerCase(), p]));
+        let changed = 0;
+        cloud.forEach((c) => {
+          const k = (c.name || '').trim().toLowerCase();
+          if (!k) return;
+          const ex = byKey.get(k);
+          if (!ex || ex.lat !== c.lat || ex.lon !== c.lon) { byKey.set(k, c); changed++; }
+        });
+        state.places = Array.from(byKey.values());
+        savePlaces();
+        renderPlaces();
+        renderEditor(b);
+        alert(`Hentet ${changed} nye/oppdaterte stedsnavn fra laget.`);
+      };
+      b.querySelector('#pl-imp-btn').onclick = () => b.querySelector('#pl-imp-file').click();
+      b.querySelector('#pl-imp-file').onchange = async (ev) => {
+        const file = ev.target.files?.[0];
+        if (!file) return;
+        const txt = await file.text();
+        let imported = [];
+        if (txt.trim().startsWith('<')) {
+          const doc = new DOMParser().parseFromString(txt, 'text/xml');
+          doc.querySelectorAll('wpt').forEach((w, idx) => {
+            const lat = parseFloat(w.getAttribute('lat'));
+            const lon = parseFloat(w.getAttribute('lon'));
+            const nm = w.querySelector('name')?.textContent?.trim();
+            if (!isNaN(lat) && !isNaN(lon) && nm) {
+              imported.push({ id: 'imp_' + Date.now() + '_' + idx, name: nm, lat, lon, source: 'importert' });
+            }
+          });
+        } else {
+          try { imported = JSON.parse(txt); } catch {}
+        }
+        if (!Array.isArray(imported) || !imported.length) { alert('Fant ingen gyldige stedsnavn i filen.'); return; }
+        const byKey = new Map(state.places.map((p) => [(p.name || '').trim().toLowerCase(), p]));
+        let changed = 0;
+        imported.forEach((c) => {
+          const k = (c.name || '').trim().toLowerCase();
+          if (!k) return;
+          const ex = byKey.get(k);
+          if (!ex || ex.lat !== c.lat || ex.lon !== c.lon) { byKey.set(k, c); changed++; }
+        });
+        state.places = Array.from(byKey.values());
+        savePlaces();
+        renderPlaces();
+        renderEditor(b);
+        alert(`Importerte ${changed} nye/oppdaterte stedsnavn.`);
+      };
       b.querySelector('#pl-exp-json').onclick = () => {
         downloadFile('nasost_stedsnavn.json', JSON.stringify(state.places, null, 2), 'application/json');
       };

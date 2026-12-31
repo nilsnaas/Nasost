@@ -285,6 +285,94 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(customPlaceNames = updated, statusMessage = "Stedsnavn slettet") }
     }
 
+    fun syncPlacesToCloud() {
+        val s = _uiState.value
+        if (s.teamCode.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "Sett en lagkode under Jaktlag først") }
+            return
+        }
+        viewModelScope.launch {
+            teamSync.publishSharedPlaces(s.teamCode, s.customPlaceNames)
+                .onSuccess { _uiState.update { it.copy(statusMessage = "Delte ${s.customPlaceNames.size} stedsnavn med laget") } }
+                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Kunne ikke dele stedsnavn: ${err.message}") } }
+        }
+    }
+
+    fun fetchPlacesFromCloud() {
+        val s = _uiState.value
+        if (s.teamCode.isBlank()) {
+            _uiState.update { it.copy(statusMessage = "Sett en lagkode under Jaktlag først") }
+            return
+        }
+        viewModelScope.launch {
+            teamSync.fetchSharedPlaces(s.teamCode)
+                .onSuccess { cloudPlaces ->
+                    if (cloudPlaces.isEmpty()) {
+                        _uiState.update { it.copy(statusMessage = "Ingen delte stedsnavn funnet for «${s.teamCode}»") }
+                    } else {
+                        mergeImportedPlaces(cloudPlaces, "Hentet fra laget")
+                    }
+                }
+                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Feil ved henting: ${err.message}") } }
+        }
+    }
+
+    fun exportPlacesFile(): File {
+        val outFile = File(getApplication<Application>().cacheDir, "nasost_stedsnavn.json")
+        outFile.writeText(Json { prettyPrint = true }.encodeToString(_uiState.value.customPlaceNames))
+        return outFile
+    }
+
+    fun importPlacesFromText(rawText: String) {
+        val trimmed = rawText.trim()
+        val parsed: List<CustomPlaceName> = if (trimmed.startsWith("<")) {
+            // Parse GPX <wpt lat="..." lon="..."><name>...</name></wpt>
+            val wptRegex = Regex("""<wpt\s+[^>]*lat="([0-9.-]+)"[^>]*lon="([0-9.-]+)"[^>]*>.*?<name>(.*?)</name>""", RegexOption.DOT_MATCHES_ALL)
+            wptRegex.findAll(trimmed).mapIndexed { idx, m ->
+                val lat = m.groupValues[1].toDoubleOrNull()
+                val lon = m.groupValues[2].toDoubleOrNull()
+                val name = m.groupValues[3].trim()
+                if (lat != null && lon != null && name.isNotBlank()) {
+                    CustomPlaceName(id = "imp_${System.currentTimeMillis()}_$idx", name = name, lat = lat, lon = lon, source = "importert")
+                } else {
+                    null
+                }
+            }.filterNotNull().toList()
+        } else {
+            runCatching {
+                Json { ignoreUnknownKeys = true }.decodeFromString<List<CustomPlaceName>>(trimmed)
+            }.getOrDefault(emptyList())
+        }
+
+        if (parsed.isEmpty()) {
+            _uiState.update { it.copy(statusMessage = "Fant ingen gyldige stedsnavn i filen") }
+            return
+        }
+        mergeImportedPlaces(parsed, "Importerte fra fil")
+    }
+
+    private fun mergeImportedPlaces(incoming: List<CustomPlaceName>, prefix: String) {
+        val currentByKey = _uiState.value.customPlaceNames.associateBy { it.name.trim().lowercase() }.toMutableMap()
+        var addedOrUpdated = 0
+        for (item in incoming) {
+            val key = item.name.trim().lowercase()
+            if (key.isBlank()) continue
+            val existing = currentByKey[key]
+            if (existing == null || existing.lat != item.lat || existing.lon != item.lon) {
+                currentByKey[key] = item
+                addedOrUpdated++
+            }
+        }
+        val merged = currentByKey.values.toList()
+        saveCustomPlaceNames(merged)
+        _uiState.update {
+            it.copy(
+                customPlaceNames = merged,
+                statusMessage = "$prefix: $addedOrUpdated nye/oppdaterte stedsnavn (${merged.size} totalt)",
+            )
+        }
+    }
+
     private fun startTeamSyncLoop() {
         viewModelScope.launch {
             while (true) {

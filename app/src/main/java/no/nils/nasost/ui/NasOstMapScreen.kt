@@ -1755,7 +1755,11 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     if (showLayersSheet) {
-        ModalBottomSheet(onDismissRequest = { showLayersSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showLayersSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             LayersSheetContent(
                 state = state,
                 onSelectBaseLayer = viewModel::setBaseLayer,
@@ -1814,7 +1818,11 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     if (showSettingsSheet) {
-        ModalBottomSheet(onDismissRequest = { showSettingsSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showSettingsSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             SettingsSheetContent(
                 state = state,
                 onSelectLayout = viewModel::setHudLayout,
@@ -3798,139 +3806,285 @@ private fun LayersSheetContent(
     onRefreshAll: () -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
+    val cardBg = Color(0xFF18231B)
+    val cardBorder = Color(0x24FFFFFF)
+    val greenAccent = Color(0xFF4ADE80)
+    val orangeAccent = Color(0xFFF97316)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("NåsØst jaktterreng (Drangedal)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        LayerToggleRow("Marker 7/5, 7/33, 7/34 (Nils)", state.showNilsTerrain, onToggleNilsTerrain)
-        LayerToggleRow("Marker 7/6 (Gunnar)", state.showGunnarTerrain, onToggleGunnarTerrain)
-        OutlinedButton(
-            onClick = onCenterOnTerrain,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Gå til NåsØst jaktterreng")
+        Text(
+            text = "KARTLAG & BAKGRUNN",
+            color = Color(0xFF9CA3AF),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+        )
+
+        // 1. Bakgrunnskart (2-column dark cards)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KartverketBaseLayer.entries.chunked(2).forEach { rowLayers ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowLayers.forEach { layer ->
+                        val selected = state.baseLayer == layer
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) Color(0xFF1F3826) else cardBg,
+                            border = BorderStroke(
+                                if (selected) 1.5.dp else 1.dp,
+                                if (selected) greenAccent else cardBorder,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectBaseLayer(layer) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) greenAccent else Color(0x44FFFFFF)),
+                                )
+                                Text(
+                                    text = layer.label.replace(" (Kartverket)", ""),
+                                    color = if (selected) Color.White else Color(0xFFD1D5DB),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    if (rowLayers.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        Text("Bakgrunnskart", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-        KartverketBaseLayer.entries.forEach { layer ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelectBaseLayer(layer) }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = state.baseLayer == layer,
-                    onClick = { onSelectBaseLayer(layer) },
-                )
-                Text(layer.label, style = MaterialTheme.typography.bodyLarge)
-            }
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        Text("Eiendomsdata (Matrikkel WMS)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-
-        LayerToggleRow("Eiendomsgrenser (teig)", state.showBoundaries, onToggleBoundaries)
-        LayerToggleRow("Gnr/Bnr-nummer på kartet", state.showPropertyIds, onToggleIds)
-        LayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
-        LayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
-        LayerToggleRow("Høydekoter på flyfoto", state.showContoursOnFlyfoto, onToggleContoursOnFlyfoto)
-        LayerToggleRow("Skogsbilveier og traktorveier", state.showForestRoads, onToggleForestRoads)
-        LayerToggleRow("LiDAR-traktorveier (offline)", state.showLidarTrails, onToggleLidarTrails)
-        LayerToggleRow("Vitringskjegle (vind/lukt)", state.showScentCone, onToggleScentCone)
-        LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
-        LayerToggleRow("Vis mitt spor", state.showOwnTrack, onToggleOwnTrack)
-        LayerToggleRow("Vis navn på poster & jegere", state.showPostLabels, onTogglePostLabels)
-        LayerToggleRow("Detaljerte stedsnavn (${state.customPlaceNames.size})", state.showCustomPlaceNames, onToggleCustomPlaceNames)
-        OutlinedButton(
-            onClick = onAddCustomPlaceAtCenter,
-            modifier = Modifier.fillMaxWidth(),
+        // 2. NåsØst jaktterreng card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cardBg,
+            border = BorderStroke(1.dp, cardBorder),
         ) {
-            Text("Legg til nytt stedsnavn i kartsenter")
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = onSyncPlacesToCloud,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Del navn (sky)", fontSize = 12.sp)
-            }
-            OutlinedButton(
-                onClick = onFetchPlacesFromCloud,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Hent fra laget", fontSize = 12.sp)
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = onExportPlacesFile,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Del fil (.json)", fontSize = 12.sp)
-            }
-            OutlinedButton(
-                onClick = onImportPlacesFile,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Importer JSON/GPX", fontSize = 12.sp)
-            }
-        }
-        OutlinedButton(
-            onClick = onRefreshAll,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Oppdater kart & stedsnavn nå", fontSize = 12.sp)
-        }
-        if (state.isSyncingPlaces) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-        state.placesSyncStatus?.let { msg ->
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    text = "NÅSØST JAKTTERRENG (DRANGEDAL)",
+                    color = greenAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
                 )
+                DarkLayerToggleRow("Marker 7/5, 7/33, 7/34 (Nils)", state.showNilsTerrain, onToggleNilsTerrain)
+                DarkLayerToggleRow("Marker 7/6 (Gunnar)", state.showGunnarTerrain, onToggleGunnarTerrain)
+                Spacer(modifier = Modifier.height(2.dp))
+                OutlinedButton(
+                    onClick = onCenterOnTerrain,
+                    border = BorderStroke(1.dp, greenAccent.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Gå til NåsØst jaktterreng", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
-        if (state.ownTrack.isNotEmpty() || state.currentAltitudeMeters != null) {
-            val km = String.format(Locale.US, "%.2f km", state.ownTrackDistanceMeters / 1000.0)
-            val alt = state.currentAltitudeMeters?.let { "$it moh" } ?: "-- moh"
-            Text(
-                text = "Tur i dag: $km • Høyde: $alt",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
+
+        // 3. Stedsnavn & deling card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cardBg,
+            border = BorderStroke(1.dp, cardBorder),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "STEDSNAVN & LAGSYNK",
+                    color = greenAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                )
+                DarkLayerToggleRow("Detaljerte stedsnavn (${state.customPlaceNames.size})", state.showCustomPlaceNames, onToggleCustomPlaceNames)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onSyncPlacesToCloud,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = orangeAccent),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Del navn (sky)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onFetchPlacesFromCloud,
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Hent fra laget", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onAddCustomPlaceAtCenter,
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("+ Nytt navn", color = Color.White, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onRefreshAll,
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Oppdater nå", color = greenAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onExportPlacesFile,
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Del fil (.json)", color = Color(0xFFD1D5DB), fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onImportPlacesFile,
+                        border = BorderStroke(1.dp, cardBorder),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Importer JSON/GPX", color = Color(0xFFD1D5DB), fontSize = 11.sp)
+                    }
+                }
+                if (state.isSyncingPlaces) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = greenAccent)
+                }
+                state.placesSyncStatus?.let { msg ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF1F3826),
+                        border = BorderStroke(1.dp, greenAccent.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = msg,
+                            fontSize = 11.sp,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
         }
-        if (state.ownTrack.isNotEmpty()) {
-            TextButton(onClick = onClearOwnTrack) {
-                Text("Tøm mitt spor (${state.ownTrack.size} punkt)")
+
+        // 4. Eiendomsdata, veier & sporing card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cardBg,
+            border = BorderStroke(1.dp, cardBorder),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "OVERLEGG & SPORING",
+                    color = greenAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                )
+                DarkLayerToggleRow("Eiendomsgrenser (teig)", state.showBoundaries, onToggleBoundaries)
+                DarkLayerToggleRow("Gnr/Bnr-nummer på kartet", state.showPropertyIds, onToggleIds)
+                DarkLayerToggleRow("Grensepunkter", state.showBoundaryPoints, onTogglePoints)
+                DarkLayerToggleRow("Stedsnavn på flyfoto", state.showPlaceNamesOnFlyfoto, onTogglePlaceNamesOnFlyfoto)
+                DarkLayerToggleRow("Høydekoter på flyfoto", state.showContoursOnFlyfoto, onToggleContoursOnFlyfoto)
+                DarkLayerToggleRow("Skogsbilveier og traktorveier", state.showForestRoads, onToggleForestRoads)
+                DarkLayerToggleRow("LiDAR-traktorveier (offline)", state.showLidarTrails, onToggleLidarTrails)
+                DarkLayerToggleRow("Vitringskjegle (vind/lukt)", state.showScentCone, onToggleScentCone)
+                DarkLayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
+                DarkLayerToggleRow("Vis mitt spor", state.showOwnTrack, onToggleOwnTrack)
+                DarkLayerToggleRow("Vis navn på poster & jegere", state.showPostLabels, onTogglePostLabels)
+                if (state.ownTrack.isNotEmpty() || state.currentAltitudeMeters != null) {
+                    val km = String.format(Locale.US, "%.2f km", state.ownTrackDistanceMeters / 1000.0)
+                    val alt = state.currentAltitudeMeters?.let { "$it moh" } ?: "-- moh"
+                    Text(
+                        text = "Tur i dag: $km • Høyde: $alt",
+                        fontSize = 12.sp,
+                        color = greenAccent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (state.ownTrack.isNotEmpty()) {
+                    TextButton(onClick = onClearOwnTrack) {
+                        Text("Tøm mitt spor (${state.ownTrack.size} punkt)", color = Color(0xFFFCA5A5))
+                    }
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun DarkLayerToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            color = Color.White,
+            fontSize = 13.sp,
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF052E16),
+                checkedTrackColor = Color(0xFF4ADE80),
+                uncheckedThumbColor = Color(0xFF9CA3AF),
+                uncheckedTrackColor = Color(0xFF101812),
+                uncheckedBorderColor = Color(0x44FFFFFF),
+            ),
+        )
     }
 }
 

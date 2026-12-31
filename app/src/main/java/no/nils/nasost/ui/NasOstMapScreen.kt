@@ -4336,6 +4336,7 @@ private fun NewPostDialog(
     var name by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(PostCategory.POST) }
+    var isPlaceName by remember { mutableStateOf(false) }
     var flightBearing by remember { mutableFloatStateOf(0f) }
     var useSafeSector by remember { mutableStateOf(false) }
     var safeSectorCenter by remember { mutableFloatStateOf(0f) }
@@ -4359,9 +4360,19 @@ private fun NewPostDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PostCategory.entries.forEach { cat ->
                         FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
+                            selected = !isPlaceName && category == cat,
+                            onClick = {
+                                isPlaceName = false
+                                category = cat
+                            },
                             label = { Text(cat.label) },
+                        )
+                    }
+                    if (onSaveAsPlace != null) {
+                        FilterChip(
+                            selected = isPlaceName,
+                            onClick = { isPlaceName = true },
+                            label = { Text("Stedsnavn") },
                         )
                     }
                 }
@@ -4371,17 +4382,21 @@ private fun NewPostDialog(
                     onValueChange = { name = it },
                     label = {
                         Text(
-                            when (category) {
-                                PostCategory.SKUDDPLASS -> "Beskrivelse (f.eks. Elgku påskutt)"
-                                PostCategory.SIKKERHETSSONE -> "Navn (f.eks. Hytte / vei)"
-                                else -> "Navn (f.eks. Post 4 Myra)"
+                            if (isPlaceName) {
+                                "Stedsnavn (f.eks. Svartmyra)"
+                            } else {
+                                when (category) {
+                                    PostCategory.SKUDDPLASS -> "Beskrivelse (f.eks. Elgku påskutt)"
+                                    PostCategory.SIKKERHETSSONE -> "Navn (f.eks. Hytte / vei)"
+                                    else -> "Navn (f.eks. Post 4 Myra)"
+                                }
                             },
                         )
                     },
                     singleLine = true,
                 )
 
-                if (category == PostCategory.SKUDDPLASS) {
+                if (!isPlaceName && category == PostCategory.SKUDDPLASS) {
                     Text(
                         text = "Fluktretning: ${flightBearing.toInt()}° (${cardinalFromDeg(flightBearing.toDouble())})",
                         style = MaterialTheme.typography.labelLarge,
@@ -4394,7 +4409,7 @@ private fun NewPostDialog(
                     )
                 }
 
-                if (category == PostCategory.POST) {
+                if (!isPlaceName && category == PostCategory.POST) {
                     LayerToggleRow("Vis trygg skuddsektor (90°)", useSafeSector) { useSafeSector = it }
                     if (useSafeSector) {
                         Text(
@@ -4409,7 +4424,7 @@ private fun NewPostDialog(
                     }
                 }
 
-                if (category == PostCategory.SIKKERHETSSONE) {
+                if (!isPlaceName && category == PostCategory.SIKKERHETSSONE) {
                     Text(
                         text = "Tegner rød sikkerhetssone med 150 m radius på kartet.",
                         style = MaterialTheme.typography.bodySmall,
@@ -4417,40 +4432,38 @@ private fun NewPostDialog(
                     )
                 }
 
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Notat (valgfritt)") },
-                    maxLines = 2,
-                )
+                if (!isPlaceName) {
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Notat (valgfritt)") },
+                        maxLines = 2,
+                    )
+                }
 
                 Text(
                     text = String.format(Locale.US, "Posisjon: %.5f, %.5f", point.latitude, point.longitude),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (onSaveAsPlace != null) {
-                    OutlinedButton(
-                        onClick = { onSaveAsPlace(name.trim()) },
-                        enabled = name.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Lagre som stedsnavn på kartet")
-                    }
-                }
             }
         },
         confirmButton = {
             Button(
+                enabled = !isPlaceName || name.isNotBlank(),
                 onClick = {
-                    onSave(
-                        name,
-                        note,
-                        category,
-                        if (category == PostCategory.SKUDDPLASS) flightBearing else null,
-                        if (category == PostCategory.POST && useSafeSector) safeSectorCenter else null,
-                        150,
-                    )
+                    if (isPlaceName && onSaveAsPlace != null) {
+                        onSaveAsPlace(name.trim())
+                    } else {
+                        onSave(
+                            name,
+                            note,
+                            category,
+                            if (category == PostCategory.SKUDDPLASS) flightBearing else null,
+                            if (category == PostCategory.POST && useSafeSector) safeSectorCenter else null,
+                            150,
+                        )
+                    }
                 },
             ) {
                 Text("Lagre")

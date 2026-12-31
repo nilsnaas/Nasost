@@ -847,15 +847,23 @@
         <option>Rovdyr / ulv</option>
         <option>Sikkerhetssone</option>
         <option>Parkering</option>
-        <option value="__PLACENAME__">Stedsnavn (til kartet)</option>
+        <option value="__PLACENAME__">Stedsnavn</option>
       </select>
-      <input id="p-name" class="input" placeholder="Navn (f.eks. Post 4 eller myrnavn)">
+      <input id="p-name" class="input" placeholder="Navn (f.eks. Post 4 eller Svartmyra)">
       <input id="p-note" class="input" placeholder="Notat (valgfritt)">
       <button id="p-save" class="btn">Lagre</button>
     `, (b) => {
+      const catSel = b.querySelector('#p-cat');
+      const noteEl = b.querySelector('#p-note');
+      const nameEl = b.querySelector('#p-name');
+      catSel.onchange = () => {
+        const isPlace = catSel.value === '__PLACENAME__';
+        noteEl.style.display = isPlace ? 'none' : 'block';
+        nameEl.placeholder = isPlace ? 'Stedsnavn (f.eks. Svartmyra)' : 'Navn (f.eks. Post 4)';
+      };
       b.querySelector('#p-save').onclick = () => {
-        const cat = b.querySelector('#p-cat').value;
-        const nameVal = b.querySelector('#p-name').value.trim();
+        const cat = catSel.value;
+        const nameVal = nameEl.value.trim();
         if (cat === '__PLACENAME__') {
           if (!nameVal) { alert('Skriv inn stedsnavn'); return; }
           state.places.unshift({
@@ -875,7 +883,7 @@
           id: Date.now().toString(),
           category: cat,
           name: nameVal || cat,
-          note: b.querySelector('#p-note').value.trim(),
+          note: noteEl.value.trim(),
           lat, lon
         });
         localStorage.setItem(STORAGE_POSTS, JSON.stringify(state.posts));

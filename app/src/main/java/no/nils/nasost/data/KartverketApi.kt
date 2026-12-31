@@ -293,4 +293,57 @@ class KartverketApi {
             lon = poly.map { it.lon }.average(),
         )
     }
+
+    suspend fun fetchElevationProfile(points: List<LatLon>): Result<ElevationProfile> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (points.size < 2) error("Trenger minst 2 punkt")
+                val sampled = mutableListOf<LatLon>()
+                for (i in 0 until points.lastIndex) {
+                    val a = points[i]
+                    val b = points[i + 1]
+                    val steps = if (points.size == 2) 14 else 4
+                    for (s in 0 until steps) {
+                        val t = s.toDouble() / steps
+                        sampled.add(
+                            LatLon(
+                                lat = a.lat + (b.lat - a.lat) * t,
+                                lon = a.lon + (b.lon - a.lon) * t,
+                            ),
+                        )
+                    }
+                }
+                sampled.add(points.last())
+
+                val coordsJson = sampled.joinToString(prefix = "[", postfix = "]") { pt ->
+                    String.format(Locale.US, "[%.6f,%.6f]", pt.lon, pt.lat)
+                }
+                val url = "https://ws.geonorge.no/hoydedata/v1/punkt?punkter=" +
+                    URLEncoder.encode(coordsJson, "UTF-8") +
+                    "&koordsys=4326"
+                val body = httpGet(url)
+                val root = json.parseToJsonElement(body).jsonObject
+                val punkter = root["punkter"]?.jsonArray ?: emptyList()
+                val heights = punkter.mapNotNull { it.jsonObject["z"]?.jsonPrimitive?.doubleOrNull }
+                if (heights.size < 2) error("Ingen høydedata funnet")
+
+                var gain = 0.0
+                var loss = 0.0
+                for (i in 1 until heights.size) {
+                    val diff = heights[i] - heights[i - 1]
+                    if (diff > 0) gain += diff else loss += -diff
+                }
+                val startM = heights.first().toInt()
+                val endM = heights.last().toInt()
+                ElevationProfile(
+                    startMeters = startM,
+                    endMeters = endM,
+                    minMeters = heights.min().toInt(),
+                    maxMeters = heights.max().toInt(),
+                    netDiffMeters = endM - startM,
+                    totalGainMeters = gain.toInt(),
+                    totalLossMeters = loss.toInt(),
+                )
+            }
+        }
 }

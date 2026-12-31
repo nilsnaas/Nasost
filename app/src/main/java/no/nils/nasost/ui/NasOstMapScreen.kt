@@ -138,6 +138,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import no.nils.nasost.data.CustomPlaceName
+import no.nils.nasost.data.ElevationProfile
 import no.nils.nasost.data.GpxParser
 import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
@@ -350,6 +351,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var showWeatherSheet by remember { mutableStateOf(false) }
     var showQuickActionSheet by remember { mutableStateOf(false) }
     var show3dDialog by remember { mutableStateOf(false) }
+    var showPlaceMeasureDialog by remember { mutableStateOf(false) }
     var selectedPostForAction by remember { mutableStateOf<HuntingPost?>(null) }
     var selectedPlaceForAction by remember { mutableStateOf<CustomPlaceName?>(null) }
     var pendingNewPlacePoint by remember { mutableStateOf<GeoPoint?>(null) }
@@ -1627,6 +1629,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         if (state.isMeasuring) {
             MeasureCard(
                 points = state.measurePoints,
+                measureLabel = state.measureLabel,
+                elevationProfile = state.elevationProfile,
+                isFetchingElevation = state.isFetchingElevation,
                 currentGps = state.currentGpsLat?.let { lat ->
                     state.currentGpsLon?.let { lon -> LatLon(lat, lon) }
                 },
@@ -1635,6 +1640,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     .let { if (isCockpit) it else it.navigationBarsPadding() }
                     .padding(start = 12.dp, end = 12.dp, bottom = cardBottomPad),
                 onAddGpsStart = { lat, lon -> viewModel.addMeasurePoint(lat, lon) },
+                onPickPlaces = { showPlaceMeasureDialog = true },
                 onClear = { viewModel.clearMeasurePoints() },
                 onClose = { viewModel.toggleMeasureMode() },
             )
@@ -2148,6 +2154,24 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         OfflineDownloadDialog(
             mapView = mapViewRef,
             onDismiss = { showOfflineDialog = false },
+        )
+    }
+
+    if (showPlaceMeasureDialog) {
+        PlaceToPlaceMeasureDialog(
+            places = state.customPlaceNames,
+            posts = state.huntingPosts,
+            currentGps = state.currentGpsLat?.let { lat ->
+                state.currentGpsLon?.let { lon -> LatLon(lat, lon) }
+            },
+            onDismiss = { showPlaceMeasureDialog = false },
+            onCalculate = { label, from, to ->
+                showPlaceMeasureDialog = false
+                viewModel.measureBetweenPoints(label, from, to)
+                val midLat = (from.lat + to.lat) / 2.0
+                val midLon = (from.lon + to.lon) / 2.0
+                mapViewRef?.controller?.animateTo(GeoPoint(midLat, midLon), 13.5, 600L)
+            },
         )
     }
 }
@@ -3411,9 +3435,13 @@ private fun weatherLabelFromSymbol(symbol: String): String {
 @Composable
 private fun MeasureCard(
     points: List<LatLon>,
+    measureLabel: String?,
+    elevationProfile: ElevationProfile?,
+    isFetchingElevation: Boolean,
     currentGps: LatLon?,
     modifier: Modifier = Modifier,
     onAddGpsStart: (Double, Double) -> Unit,
+    onPickPlaces: () -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -3444,7 +3472,7 @@ private fun MeasureCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Avstandsmåler (${points.size} punkt)",
+                        text = measureLabel ?: "Avstandsmåler (${points.size} punkt)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -3454,18 +3482,33 @@ private fun MeasureCard(
                         "${totalMeters.toInt()} m"
                     }
                     val bearingText = lastBearing?.let { deg ->
-                        " • Peiling ${deg.toInt()}° (${cardinalFromDeg(deg)})"
+                        " • ${deg.toInt()}° (${cardinalFromDeg(deg)})"
                     }.orEmpty()
                     Text(
                         text = if (points.size < 2) {
-                            "Trykk på kartet for å måle avstand og retning"
+                            "Trykk på kartet eller velg stedsnavn"
                         } else {
-                            "Total: $distText$bearingText"
+                            "Avstand: $distText$bearingText"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (isFetchingElevation) {
+                        Text(
+                            text = "Beregner høydemeter…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (elevationProfile != null) {
+                        val sign = if (elevationProfile.netDiffMeters >= 0) "+" else ""
+                        Text(
+                            text = "Høyde: ${elevationProfile.startMeters} → ${elevationProfile.endMeters} moh. ($sign${elevationProfile.netDiffMeters} m) • ↗ +${elevationProfile.totalGainMeters} m / ↘ -${elevationProfile.totalLossMeters} m",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
                 IconButton(onClick = onClose) {
                     Icon(Icons.Default.Close, contentDescription = "Lukk måling")
@@ -3473,12 +3516,18 @@ private fun MeasureCard(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onPickPlaces,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Stedsnavn", fontSize = 12.sp)
+                }
                 if (currentGps != null) {
                     OutlinedButton(
                         onClick = { onAddGpsStart(currentGps.lat, currentGps.lon) },
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Legg til min GPS")
+                        Text("+ Min GPS", fontSize = 12.sp)
                     }
                 }
                 OutlinedButton(
@@ -3486,11 +3535,114 @@ private fun MeasureCard(
                     enabled = points.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Tøm punkter")
+                    Text("Tøm", fontSize = 12.sp)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PlaceToPlaceMeasureDialog(
+    places: List<CustomPlaceName>,
+    posts: List<HuntingPost>,
+    currentGps: LatLon?,
+    onDismiss: () -> Unit,
+    onCalculate: (label: String, from: LatLon, to: LatLon) -> Unit,
+) {
+    val allChoices = remember(places, posts, currentGps) {
+        buildList {
+            if (currentGps != null) add("Min GPS" to currentGps)
+            places.sortedBy { it.name.lowercase() }.forEach { add(it.name to LatLon(it.lat, it.lon)) }
+            posts.forEach { add("${it.category.label}: ${it.name}" to LatLon(it.lat, it.lon)) }
+        }
+    }
+    var pickingForFrom by remember { mutableStateOf(true) }
+    var search by remember { mutableStateOf("") }
+    var fromItem by remember { mutableStateOf<Pair<String, LatLon>?>(allChoices.firstOrNull()) }
+    var toItem by remember { mutableStateOf<Pair<String, LatLon>?>(null) }
+
+    val filtered = remember(allChoices, search) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) allChoices.take(60)
+        else allChoices.filter { it.first.lowercase().contains(q) }.take(60)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mål avstand & høyde") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = pickingForFrom,
+                        onClick = { pickingForFrom = true },
+                        label = { Text("Fra: ${fromItem?.first ?: "Velg"}") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = !pickingForFrom,
+                        onClick = { pickingForFrom = false },
+                        label = { Text("Til: ${toItem?.first ?: "Velg"}") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Søk f.eks. Dassen eller Sveinsmyrane") },
+                    singleLine = true,
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(filtered) { item ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            tonalElevation = 1.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (pickingForFrom) {
+                                        fromItem = item
+                                        pickingForFrom = false
+                                    } else {
+                                        toItem = item
+                                    }
+                                    search = ""
+                                },
+                        ) {
+                            Text(
+                                text = item.first,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = fromItem != null && toItem != null,
+                onClick = {
+                    val f = fromItem ?: return@Button
+                    val t = toItem ?: return@Button
+                    onCalculate("${f.first} → ${t.first}", f.second, t.second)
+                },
+            ) {
+                Text("Beregn")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Avbryt")
+            }
+        },
+    )
 }
 
 @Composable

@@ -24,6 +24,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import no.nils.nasost.data.CustomPlaceName
 import no.nils.nasost.data.DogLocation
+import no.nils.nasost.data.ElevationProfile
 import no.nils.nasost.data.GpxTrack
 import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
@@ -112,6 +113,9 @@ data class NasOstUiState(
     // Measure tool
     val isMeasuring: Boolean = false,
     val measurePoints: List<LatLon> = emptyList(),
+    val measureLabel: String? = null,
+    val elevationProfile: ElevationProfile? = null,
+    val isFetchingElevation: Boolean = false,
     // Weather / Wind / Sun
     val windInfo: WindInfo? = null,
     val sunInfo: SunInfo? = null,
@@ -693,14 +697,56 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleMeasureMode() {
         _uiState.update {
             val next = !it.isMeasuring
-            it.copy(isMeasuring = next, measurePoints = if (next) it.measurePoints else emptyList())
+            it.copy(
+                isMeasuring = next,
+                measurePoints = if (next) it.measurePoints else emptyList(),
+                measureLabel = if (next) it.measureLabel else null,
+                elevationProfile = if (next) it.elevationProfile else null,
+                isFetchingElevation = false,
+            )
         }
     }
 
-    fun addMeasurePoint(lat: Double, lon: Double) =
-        _uiState.update { it.copy(measurePoints = it.measurePoints + LatLon(lat, lon)) }
+    fun addMeasurePoint(lat: Double, lon: Double) {
+        val nextPts = _uiState.value.measurePoints + LatLon(lat, lon)
+        _uiState.update { it.copy(measurePoints = nextPts, measureLabel = null) }
+        refreshMeasureElevation(nextPts)
+    }
 
-    fun clearMeasurePoints() = _uiState.update { it.copy(measurePoints = emptyList()) }
+    fun clearMeasurePoints() = _uiState.update {
+        it.copy(measurePoints = emptyList(), measureLabel = null, elevationProfile = null, isFetchingElevation = false)
+    }
+
+    fun measureBetweenPoints(label: String, from: LatLon, to: LatLon) {
+        val pts = listOf(from, to)
+        _uiState.update {
+            it.copy(
+                isMeasuring = true,
+                followGps = false,
+                measurePoints = pts,
+                measureLabel = label,
+                elevationProfile = null,
+            )
+        }
+        refreshMeasureElevation(pts)
+    }
+
+    private fun refreshMeasureElevation(pts: List<LatLon>) {
+        if (pts.size < 2) {
+            _uiState.update { it.copy(elevationProfile = null, isFetchingElevation = false) }
+            return
+        }
+        _uiState.update { it.copy(isFetchingElevation = true) }
+        viewModelScope.launch {
+            api.fetchElevationProfile(pts)
+                .onSuccess { prof ->
+                    _uiState.update { it.copy(elevationProfile = prof, isFetchingElevation = false) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isFetchingElevation = false) }
+                }
+        }
+    }
 
     fun configureTeamSync(enabled: Boolean, teamCode: String, memberName: String) {
         val cleanCode = teamCode.trim()

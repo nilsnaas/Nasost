@@ -157,3 +157,13 @@ data class CustomPlaceName(
     val lon: Double,
     val source: String = "kartbilde",
 )
+
+data class ElevationProfile(
+    val startMeters: Int,
+    val endMeters: Int,
+    val minMeters: Int,
+    val maxMeters: Int,
+    val netDiffMeters: Int,
+    val totalGainMeters: Int,
+    val totalLossMeters: Int,
+)

@@ -520,20 +520,117 @@
   syncTeam();
   setInterval(syncTeam, 25000);
 
+  async function renderMeasureCard(customLabel = null) {
+    measureLayer.clearLayers();
+    if (state.measurePoints.length >= 2) {
+      L.polyline(state.measurePoints, { color: '#D97724', weight: 4 }).addTo(measureLayer);
+    }
+    state.measurePoints.forEach((pt) => L.circleMarker(pt, { radius: 5, color: '#D97724', fillOpacity: 1 }).addTo(measureLayer));
+    let total = 0;
+    for (let i = 0; i < state.measurePoints.length - 1; i++) {
+      total += map.distance(state.measurePoints[i], state.measurePoints[i + 1]);
+    }
+    const distStr = total >= 1000 ? (total / 1000).toFixed(2) + ' km' : Math.round(total) + ' m';
+    const title = customLabel || `Avstandsmåler (${state.measurePoints.length} punkt)`;
+    const baseHtml = state.measurePoints.length < 2
+      ? `<b>${title}</b><br><small>Trykk på kartet eller velg to stedsnavn</small>`
+      : `<b>${title}</b><br>Avstand: <b>${distStr}</b> <span id="elev-txt"><small>(henter høyde…)</small></span>`;
+    showInfoCard(`${baseHtml}<div style="margin-top:6px;display:flex;gap:6px;"><button class="btn" style="padding:5px 9px;font-size:12px;" onclick="window.__pickMeasurePlaces()">Stedsnavn</button><button class="btn secondary" style="padding:5px 9px;font-size:12px;" onclick="window.__clearMeasure()">Tøm</button></div>`);
+
+    if (state.measurePoints.length >= 2) {
+      try {
+        const sampled = [];
+        for (let i = 0; i < state.measurePoints.length - 1; i++) {
+          const a = state.measurePoints[i];
+          const b = state.measurePoints[i + 1];
+          const steps = state.measurePoints.length === 2 ? 14 : 4;
+          for (let s = 0; s < steps; s++) {
+            const t = s / steps;
+            sampled.push([Number((a[1] + (b[1] - a[1]) * t).toFixed(6)), Number((a[0] + (b[0] - a[0]) * t).toFixed(6))]);
+          }
+        }
+        const last = state.measurePoints[state.measurePoints.length - 1];
+        sampled.push([Number(last[1].toFixed(6)), Number(last[0].toFixed(6))]);
+        const res = await fetch(`https://ws.geonorge.no/hoydedata/v1/punkt?punkter=${encodeURIComponent(JSON.stringify(sampled))}&koordsys=4326`);
+        const data = await res.json();
+        const hs = (data.punkter || []).map((p) => p.z).filter((z) => typeof z === 'number');
+        if (hs.length >= 2) {
+          let gain = 0, loss = 0;
+          for (let i = 1; i < hs.length; i++) {
+            const d = hs[i] - hs[i - 1];
+            if (d > 0) gain += d; else loss += -d;
+          }
+          const sM = Math.round(hs[0]);
+          const eM = Math.round(hs[hs.length - 1]);
+          const net = eM - sM;
+          const el = document.getElementById('elev-txt');
+          if (el) el.innerHTML = `<br><small>Høyde: <b>${sM} → ${eM} moh.</b> (${net >= 0 ? '+' : ''}${net} m) • ↗ +${Math.round(gain)} m / ↘ -${Math.round(loss)} m</small>`;
+        }
+      } catch {}
+    }
+  }
+
+  window.__pickMeasurePlaces = () => {
+    const items = [];
+    if (state.gps) items.push({ name: 'Min GPS', lat: state.gps.lat, lon: state.gps.lon });
+    [...state.places].sort((a, b) => a.name.localeCompare(b.name, 'nb')).forEach((p) => items.push({ name: p.name, lat: p.lat, lon: p.lon }));
+    state.posts.forEach((p) => items.push({ name: `${p.category}: ${p.name}`, lat: p.lat, lon: p.lon }));
+    let pickFrom = true;
+    let fromItem = items[0] || null;
+    let toItem = null;
+    let q = '';
+
+    const drawList = (b) => {
+      b.querySelector('#pm-from').textContent = 'Fra: ' + (fromItem ? fromItem.name : 'Velg');
+      b.querySelector('#pm-to').textContent = 'Til: ' + (toItem ? toItem.name : 'Velg');
+      b.querySelector('#pm-from').className = pickFrom ? 'btn' : 'btn-secondary';
+      b.querySelector('#pm-to').className = !pickFrom ? 'btn' : 'btn-secondary';
+      const list = items.filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
+      b.querySelector('#pm-list').innerHTML = list.map((x, idx) =>
+        `<div class="list-item" style="cursor:pointer;padding:8px;" data-idx="${items.indexOf(x)}"><strong>${x.name}</strong></div>`
+      ).join('') || '<p>Ingen treff</p>';
+    };
+
+    openSheet('Mål avstand & høyde', `
+      <div style="display:flex;gap:6px;margin-bottom:6px;">
+        <button id="pm-from" class="btn" type="button" style="flex:1;font-size:12px;">Fra: Velg</button>
+        <button id="pm-to" class="btn-secondary" type="button" style="flex:1;font-size:12px;">Til: Velg</button>
+      </div>
+      <input id="pm-q" class="input" placeholder="Søk f.eks. Dassen eller Sveinsmyrane" style="margin-bottom:6px;">
+      <div id="pm-list" style="display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto;"></div>
+      <button id="pm-go" class="btn" type="button" style="margin-top:8px;">Beregn avstand &amp; høyde</button>
+    `, (b) => {
+      drawList(b);
+      b.querySelector('#pm-from').onclick = () => { pickFrom = true; drawList(b); };
+      b.querySelector('#pm-to').onclick = () => { pickFrom = false; drawList(b); };
+      b.querySelector('#pm-q').oninput = (e) => { q = e.target.value; drawList(b); };
+      b.querySelector('#pm-list').onclick = (e) => {
+        const row = e.target.closest('[data-idx]');
+        if (!row) return;
+        const chosen = items[Number(row.dataset.idx)];
+        if (pickFrom) { fromItem = chosen; pickFrom = false; } else { toItem = chosen; }
+        q = '';
+        b.querySelector('#pm-q').value = '';
+        drawList(b);
+      };
+      b.querySelector('#pm-go').onclick = () => {
+        if (!fromItem || !toItem) { alert('Velg både Fra og Til'); return; }
+        state.isMeasuring = true;
+        state.followGps = false;
+        document.getElementById('measure-btn').classList.add('active');
+        state.measurePoints = [[fromItem.lat, fromItem.lon], [toItem.lat, toItem.lon]];
+        closeSheet();
+        map.setView([(fromItem.lat + toItem.lat) / 2, (fromItem.lon + toItem.lon) / 2], 13);
+        renderMeasureCard(`${fromItem.name} → ${toItem.name}`);
+      };
+    });
+  };
+
   // Map click: measure or property lookup
   map.on('click', async (e) => {
     if (state.isMeasuring) {
       state.measurePoints.push([e.latlng.lat, e.latlng.lng]);
-      measureLayer.clearLayers();
-      if (state.measurePoints.length >= 2) {
-        L.polyline(state.measurePoints, { color: '#D97724', weight: 4 }).addTo(measureLayer);
-      }
-      state.measurePoints.forEach((pt) => L.circleMarker(pt, { radius: 5, color: '#D97724', fillOpacity: 1 }).addTo(measureLayer));
-      let total = 0;
-      for (let i = 0; i < state.measurePoints.length - 1; i++) {
-        total += map.distance(state.measurePoints[i], state.measurePoints[i + 1]);
-      }
-      showInfoCard(`<b>Avstandsmåler (${state.measurePoints.length} punkt)</b><br>Total: ${total >= 1000 ? (total / 1000).toFixed(2) + ' km' : Math.round(total) + ' m'} <button class="btn secondary" onclick="window.__clearMeasure()">Tøm</button>`);
+      renderMeasureCard();
       return;
     }
 
@@ -585,7 +682,11 @@
   document.getElementById('measure-btn').onclick = () => {
     state.isMeasuring = !state.isMeasuring;
     document.getElementById('measure-btn').classList.toggle('active', state.isMeasuring);
-    if (!state.isMeasuring) window.__clearMeasure();
+    if (!state.isMeasuring) {
+      window.__clearMeasure();
+    } else {
+      renderMeasureCard();
+    }
   };
 
   document.getElementById('nav-layers').onclick = () => {

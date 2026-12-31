@@ -1960,7 +1960,7 @@ private fun Terrain3dOverlay(
                             }
 
                             val assetPath = when {
-                                path.startsWith("3d/data/") -> path.removePrefix("3d/")
+                                path.startsWith("3d/data/") -> path.removePrefix("3d/data/")
                                 path.startsWith("data/") -> path.removePrefix("data/")
                                 path.startsWith("3d/") -> path
                                 else -> "3d/$path"

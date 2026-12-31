@@ -148,6 +148,15 @@
       box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
     }
 
+    .place-label {
+      color: #FEF08A;
+      font-size: 12px;
+      font-weight: 800;
+      text-shadow: 0 1px 4px #000, 0 0 6px #000;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
     .maplibregl-ctrl-top-right {
       top: max(56px, calc(env(safe-area-inset-top) + 48px));
       right: 10px;
@@ -306,20 +315,27 @@
           paint: { 'line-color': '#F59E0B', 'line-width': 3.5 }
         });
 
-        // Crisp upright 3D vector place names (Kartverket Stedsnavn API + local parcels)
+        // Key NåsØst labels rendered as guaranteed DOM markers (works 100% offline)
         const baseFeatures = [
-          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.054, 59.160] }, properties: { title: 'Nås • 7/5', prio: 1 } },
-          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.066, 59.176] }, properties: { title: '7/34', prio: 1 } },
-          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.050, 59.152] }, properties: { title: '7/33', prio: 1 } },
-          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.060, 59.184] }, properties: { title: '7/6 (Gunnar)', prio: 1 } },
-          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.082, 59.155] }, properties: { title: 'Nakksjø', prio: 1 } }
+          { coords: [9.054, 59.160], title: 'Nås • 7/5' },
+          { coords: [9.066, 59.176], title: '7/34' },
+          { coords: [9.050, 59.152], title: '7/33' },
+          { coords: [9.060, 59.184], title: '7/6 (Gunnar)' },
+          { coords: [9.082, 59.155], title: 'Nakksjø' }
         ];
-        let labelFeatures = [...baseFeatures];
+        window._placeMarkers = baseFeatures.map((f) => {
+          const el = document.createElement('div');
+          el.className = 'place-label';
+          el.textContent = f.title;
+          return new maplibregl.Marker({ element: el }).setLngLat(f.coords).addTo(map);
+        });
+
+        let labelFeatures = [];
         try {
           const snRes = await fetch('https://api.kartverket.no/stedsnavn/v1/punkt?nord=59.17&ost=9.05&radius=5000&koordsys=4326&treffPerSide=75');
           if (snRes.ok) {
             const snData = await snRes.json();
-            const seen = new Set(baseFeatures.map(f => f.properties.title.toLowerCase()));
+            const seen = new Set(baseFeatures.map(f => f.title.toLowerCase()));
             (snData.navn || []).forEach((item) => {
               const name = item.stedsnavn?.[0]?.['skrivemåte'];
               const pt = item.representasjonspunkt;
@@ -451,6 +467,9 @@
       if (map.getLayer('local-labels-layer')) {
         map.setLayoutProperty('local-labels-layer', 'visibility', showNames ? 'visible' : 'none');
       }
+      (window._placeMarkers || []).forEach((m) => {
+        m.getElement().style.display = showNames ? 'block' : 'none';
+      });
       document.getElementById('btn-names').classList.toggle('active', showNames);
     });
 

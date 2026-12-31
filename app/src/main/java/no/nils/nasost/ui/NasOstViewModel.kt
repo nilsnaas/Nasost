@@ -77,6 +77,8 @@ data class NasOstUiState(
     val showCustomPlaceNames: Boolean = true,
     val customPlaceNames: List<CustomPlaceName> = emptyList(),
     val movingPlaceId: String? = null,
+    val isSyncingPlaces: Boolean = false,
+    val placesSyncStatus: String? = null,
     val ownTrack: List<LatLon> = emptyList(),
     val ownTrackDistanceMeters: Int = 0,
     val showNilsTerrain: Boolean = true,
@@ -288,33 +290,67 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     fun syncPlacesToCloud() {
         val s = _uiState.value
         if (s.teamCode.isBlank()) {
-            _uiState.update { it.copy(statusMessage = "Sett en lagkode under Jaktlag først") }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Sett en lagkode under Jaktlag først",
+                    placesSyncStatus = "Sett en lagkode under Jaktlag først",
+                )
+            }
             return
         }
+        _uiState.update { it.copy(isSyncingPlaces = true, placesSyncStatus = "Sender ${s.customPlaceNames.size} stedsnavn til laget…") }
         viewModelScope.launch {
             teamSync.publishSharedPlaces(s.teamCode, s.customPlaceNames)
-                .onSuccess { _uiState.update { it.copy(statusMessage = "Delte ${s.customPlaceNames.size} stedsnavn med laget") } }
-                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Kunne ikke dele stedsnavn: ${err.message}") } }
+                .onSuccess {
+                    val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
+                    val msg = "Sendt ${s.customPlaceNames.size} stedsnavn til «${s.teamCode}» kl. $timeStr"
+                    _uiState.update { it.copy(isSyncingPlaces = false, placesSyncStatus = msg, statusMessage = msg) }
+                }
+                .onFailure { err ->
+                    val msg = "Kunne ikke sende stedsnavn: ${err.message}"
+                    _uiState.update { it.copy(isSyncingPlaces = false, placesSyncStatus = msg, statusMessage = msg) }
+                }
         }
     }
 
     fun fetchPlacesFromCloud() {
         val s = _uiState.value
         if (s.teamCode.isBlank()) {
-            _uiState.update { it.copy(statusMessage = "Sett en lagkode under Jaktlag først") }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Sett en lagkode under Jaktlag først",
+                    placesSyncStatus = "Sett en lagkode under Jaktlag først",
+                )
+            }
             return
         }
+        _uiState.update { it.copy(isSyncingPlaces = true, placesSyncStatus = "Henter stedsnavn fra «${s.teamCode}»…") }
         viewModelScope.launch {
             teamSync.fetchSharedPlaces(s.teamCode)
                 .onSuccess { cloudPlaces ->
                     if (cloudPlaces.isEmpty()) {
-                        _uiState.update { it.copy(statusMessage = "Ingen delte stedsnavn funnet for «${s.teamCode}»") }
+                        val msg = "Ingen delte stedsnavn funnet for «${s.teamCode}»"
+                        _uiState.update { it.copy(isSyncingPlaces = false, placesSyncStatus = msg, statusMessage = msg) }
                     } else {
-                        mergeImportedPlaces(cloudPlaces, "Hentet fra laget")
+                        mergeImportedPlaces(cloudPlaces, "Mottatt fra laget")
                     }
                 }
-                .onFailure { err -> _uiState.update { it.copy(statusMessage = "Feil ved henting: ${err.message}") } }
+                .onFailure { err ->
+                    val msg = "Feil ved henting: ${err.message}"
+                    _uiState.update { it.copy(isSyncingPlaces = false, placesSyncStatus = msg, statusMessage = msg) }
+                }
         }
+    }
+
+    fun refreshPlacesAndMap() {
+        loadCustomPlaceNames()
+        refreshTeamNow()
+        val lat = _uiState.value.currentGpsLat ?: terrain.center.lat
+        val lon = _uiState.value.currentGpsLon ?: terrain.center.lon
+        refreshWind(lat, lon)
+        val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
+        val msg = "Kart og ${_uiState.value.customPlaceNames.size} stedsnavn oppdatert kl. $timeStr"
+        _uiState.update { it.copy(placesSyncStatus = msg, statusMessage = msg) }
     }
 
     fun exportPlacesFile(): File {
@@ -365,10 +401,14 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         }
         val merged = currentByKey.values.toList()
         saveCustomPlaceNames(merged)
+        val timeStr = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(java.util.Date())
+        val msg = "$prefix: $addedOrUpdated nye/oppdaterte (${merged.size} totalt) kl. $timeStr"
         _uiState.update {
             it.copy(
                 customPlaceNames = merged,
-                statusMessage = "$prefix: $addedOrUpdated nye/oppdaterte stedsnavn (${merged.size} totalt)",
+                isSyncingPlaces = false,
+                placesSyncStatus = msg,
+                statusMessage = msg,
             )
         }
     }

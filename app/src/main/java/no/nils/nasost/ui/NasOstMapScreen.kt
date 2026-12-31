@@ -1720,6 +1720,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onImportPlacesFile = {
                     importPlacesLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
+                onRefreshAll = {
+                    viewModel.refreshPlacesAndMap()
+                    mapViewRef?.invalidate()
+                },
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
@@ -3565,6 +3569,7 @@ private fun LayersSheetContent(
     onFetchPlacesFromCloud: () -> Unit,
     onExportPlacesFile: () -> Unit,
     onImportPlacesFile: () -> Unit,
+    onRefreshAll: () -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -3657,6 +3662,30 @@ private fun LayersSheetContent(
                 modifier = Modifier.weight(1f),
             ) {
                 Text("Importer JSON/GPX", fontSize = 12.sp)
+            }
+        }
+        OutlinedButton(
+            onClick = onRefreshAll,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Oppdater kart & stedsnavn nå", fontSize = 12.sp)
+        }
+        if (state.isSyncingPlaces) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        state.placesSyncStatus?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
             }
         }
         if (state.ownTrack.isNotEmpty() || state.currentAltitudeMeters != null) {

@@ -989,7 +989,9 @@
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
         <button id="pl-cloud-up" class="btn" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Del til laget (sky)</button>
         <button id="pl-cloud-down" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Hent fra laget (sky)</button>
+        <button id="pl-refresh-app" class="btn-secondary" type="button" style="padding:7px 10px;font-size:12px;">Oppdater</button>
       </div>
+      <div id="pl-status" style="display:none;background:#d0e8d9;color:#0a2116;padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;margin-bottom:6px;"></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
         <button id="pl-exp-json" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:11px;">Eksporter JSON</button>
         <button id="pl-exp-gpx" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:11px;">Eksporter GPX</button>
@@ -1015,16 +1017,25 @@
       b.querySelector('#pl-f-all').onclick = () => { filterMode = 'all'; renderEditor(b); };
       b.querySelector('#pl-f-kb').onclick = () => { filterMode = 'kartbilde'; renderEditor(b); };
       b.querySelector('#pl-f-dup').onclick = () => { filterMode = 'dups'; renderEditor(b); };
+      const setStatus = (txt) => {
+        const el = b.querySelector('#pl-status');
+        el.textContent = txt;
+        el.style.display = 'block';
+      };
       b.querySelector('#pl-cloud-up').onclick = async () => {
         if (!state.team.code) { alert('Sett lagkode under Jaktlag først.'); return; }
+        setStatus('Sender stedsnavn til laget…');
         const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') + '_places';
-        await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
+        const r = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
           method: 'POST', headers: { 'Title': 'NasOstChat' }, body: JSON.stringify(state.places)
         });
-        alert(`Delte ${state.places.length} stedsnavn med laget.`);
+        if (!r.ok) { setStatus(`Feil ved sending (HTTP ${r.status})`); return; }
+        const msg = `Sendt ${state.places.length} stedsnavn til laget (${new Date().toLocaleTimeString('nb-NO')}).`;
+        setStatus(msg);
       };
       b.querySelector('#pl-cloud-down').onclick = async () => {
         if (!state.team.code) { alert('Sett lagkode under Jaktlag først.'); return; }
+        setStatus('Henter stedsnavn fra laget…');
         const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') + '_places';
         const res = await fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}/json?poll=1`);
         const text = await res.text();
@@ -1032,7 +1043,7 @@
         text.split('\n').filter(Boolean).forEach((line) => {
           try { const ev = JSON.parse(line); if (ev.message) cloud = JSON.parse(ev.message); } catch {}
         });
-        if (!cloud.length) { alert('Ingen delte stedsnavn funnet for laget.'); return; }
+        if (!cloud.length) { setStatus('Ingen delte stedsnavn funnet for laget.'); return; }
         const byKey = new Map(state.places.map((p) => [(p.name || '').trim().toLowerCase(), p]));
         let changed = 0;
         cloud.forEach((c) => {
@@ -1045,7 +1056,18 @@
         savePlaces();
         renderPlaces();
         renderEditor(b);
-        alert(`Hentet ${changed} nye/oppdaterte stedsnavn fra laget.`);
+        setStatus(`Mottatt ${changed} nye/oppdaterte stedsnavn (${state.places.length} totalt).`);
+      };
+      b.querySelector('#pl-refresh-app').onclick = async () => {
+        setStatus('Oppdaterer kart og stedsnavn…');
+        renderPlaces();
+        renderPosts();
+        syncMapLayers();
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          regs.forEach((r) => r.update());
+        }
+        setStatus(`Oppdatert (${state.places.length} stedsnavn) kl. ${new Date().toLocaleTimeString('nb-NO')}.`);
       };
       b.querySelector('#pl-imp-btn').onclick = () => b.querySelector('#pl-imp-file').click();
       b.querySelector('#pl-imp-file').onchange = async (ev) => {

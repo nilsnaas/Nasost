@@ -1104,6 +1104,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         flightBearingDeg: Float? = null,
         safeSectorCenterDeg: Float? = null,
         safetyRadiusMeters: Int = 150,
+        imageBase64: String? = null,
     ) {
         val post = HuntingPost(
             name = name.trim().ifBlank { category.label },
@@ -1115,6 +1116,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             flightBearingDeg = flightBearingDeg,
             safeSectorCenterDeg = safeSectorCenterDeg,
             safetyRadiusMeters = safetyRadiusMeters,
+            imageBase64 = imageBase64,
         )
         val updated = listOf(post) + _uiState.value.huntingPosts
         repository.savePosts(updated)

@@ -36,6 +36,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +66,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FileDownload
@@ -80,6 +84,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -123,8 +128,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -356,6 +364,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var selectedPlaceForAction by remember { mutableStateOf<CustomPlaceName?>(null) }
     var pendingNewPlacePoint by remember { mutableStateOf<GeoPoint?>(null) }
     var pendingPostLocation by remember { mutableStateOf<Pair<GeoPoint, String>?>(null) }
+    var wildlifeObsDraft by remember { mutableStateOf<WildlifeObsDraft?>(null) }
+    var isMovingObsPoint by remember { mutableStateOf(false) }
     var showOfflineDialog by remember { mutableStateOf(false) }
     var compassHeadingDeg by remember { mutableFloatStateOf(0f) }
     var mapZoomLevel by remember { mutableStateOf(14.0) }
@@ -839,6 +849,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
 
     val latestCompassRotation by rememberUpdatedState(state.compassRotationEnabled)
     val latestMovingPlaceId by rememberUpdatedState(state.movingPlaceId)
+    val latestIsMovingObsPoint by rememberUpdatedState(isMovingObsPoint)
 
     // Compass heading & optional heading-up map rotation
     DisposableEffect(mapViewRef) {
@@ -929,7 +940,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         object : MapEventsReceiver {
                             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
                                 val movingId = latestMovingPlaceId
-                                if (movingId != null) {
+                                if (latestIsMovingObsPoint) {
+                                    wildlifeObsDraft = wildlifeObsDraft?.copy(point = p)
+                                    isMovingObsPoint = false
+                                } else if (movingId != null) {
                                     viewModel.movePlaceTo(movingId, p.latitude, p.longitude)
                                 } else if (state.isMeasuring) {
                                     viewModel.addMeasurePoint(p.latitude, p.longitude)
@@ -1709,6 +1723,38 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             )
         }
 
+        if (isMovingObsPoint) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xFFF97316),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 64.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Trykk på kartet for å flytte observasjonspunktet",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Avbryt",
+                        color = Color(0xFF431407),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.clickable { isMovingObsPoint = false },
+                    )
+                }
+            }
+        }
+
         if (state.movingPlaceId != null) {
             val movingName = state.customPlaceNames.firstOrNull { it.id == state.movingPlaceId }?.name ?: "stedsnavn"
             Surface(
@@ -1936,6 +1982,19 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     if (showQuickActionSheet) {
         ModalBottomSheet(onDismissRequest = { showQuickActionSheet = false }) {
             QuickActionSheetContent(
+                onLogWildlife = {
+                    showQuickActionSheet = false
+                    val lat = state.currentGpsLat ?: mapViewRef?.mapCenter?.latitude ?: state.terrainCenter.lat
+                    val lon = state.currentGpsLon ?: mapViewRef?.mapCenter?.longitude ?: state.terrainCenter.lon
+                    val propLabel = state.selectedProperty?.shortLabel
+                        ?: state.currentProperty?.shortLabel
+                        ?: ""
+                    isMovingObsPoint = false
+                    wildlifeObsDraft = WildlifeObsDraft(
+                        point = GeoPoint(lat, lon),
+                        propertyLabel = propLabel,
+                    )
+                },
                 onNewPostHere = {
                     showQuickActionSheet = false
                     val lat = state.currentGpsLat ?: mapViewRef?.mapCenter?.latitude
@@ -1988,6 +2047,75 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
     }
 
+    if (!isMovingObsPoint) {
+        wildlifeObsDraft?.let { draft ->
+            ModalBottomSheet(
+                onDismissRequest = { wildlifeObsDraft = null },
+                containerColor = Color(0xFF101812),
+                contentColor = Color.White,
+            ) {
+                WildlifeObservationSheet(
+                    draft = draft,
+                    gpsLat = state.currentGpsLat,
+                    gpsLon = state.currentGpsLon,
+                    windInfo = state.windInfo,
+                    teamEnabled = state.teamSyncEnabled && state.teamCode.isNotBlank(),
+                    onDraftChange = { wildlifeObsDraft = it },
+                    onMovePoint = { isMovingObsPoint = true },
+                    onDismiss = {
+                        isMovingObsPoint = false
+                        wildlifeObsDraft = null
+                    },
+                    onSave = { saved ->
+                        val catText = saved.selectedCategory.ifBlank { saved.species.label }
+                        val title = "${saved.species.label} ($catText, ${saved.quantity} stk)"
+                        val dirStr = saved.directionDeg?.let {
+                            "${cardinalFromDeg(it.toDouble())} ${it.toInt()}°"
+                        } ?: "Ukjent retning"
+                        val timeStr = SimpleDateFormat("d. MMM HH:mm", Locale.forLanguageTag("nb-NO"))
+                            .format(Date(saved.timestampMillis))
+                        val weatherStr = state.windInfo?.let {
+                            "${String.format(Locale.US, "%.0f", it.temperatureC)} °C • ${it.cardinalFrom} ${String.format(Locale.US, "%.1f", it.speedMs)} m/s"
+                        } ?: ""
+                        val gLat = state.currentGpsLat
+                        val gLon = state.currentGpsLon
+                        val distStr = if (gLat != null && gLon != null) {
+                            val gpsPt = GeoPoint(gLat, gLon)
+                            val distM = gpsPt.distanceToAsDouble(saved.point).toInt()
+                            if (distM < 10) "0 m" else "${distM} m ${cardinalFromDeg(bearingDegrees(LatLon(gLat, gLon), LatLon(saved.point.latitude, saved.point.longitude)))}"
+                        } else {
+                            ""
+                        }
+                        val noteParts = buildList {
+                            add("Tid: $timeStr")
+                            add("Retning: $dirStr")
+                            if (distStr.isNotBlank()) add("Avstand: $distStr")
+                            if (weatherStr.isNotBlank()) add("Vær: $weatherStr")
+                            if (saved.note.isNotBlank()) add("Notat: ${saved.note.trim()}")
+                        }
+                        viewModel.addHuntingPost(
+                            name = title,
+                            note = noteParts.joinToString(" • "),
+                            category = PostCategory.VILT_OBSERERT,
+                            lat = saved.point.latitude,
+                            lon = saved.point.longitude,
+                            propertyLabel = saved.propertyLabel,
+                            flightBearingDeg = saved.directionDeg,
+                            imageBase64 = saved.imageBase64,
+                        )
+                        if (saved.shareToTeamChat && state.teamSyncEnabled && state.teamCode.isNotBlank()) {
+                            val chatSummary = "SETT VILT: $title • $dirStr" +
+                                (if (saved.note.isNotBlank()) " • ${saved.note.trim()}" else "")
+                            viewModel.sendTeamChatMessage(chatSummary, saved.imageBase64)
+                        }
+                        isMovingObsPoint = false
+                        wildlifeObsDraft = null
+                    },
+                )
+            }
+        }
+    }
+
     selectedPostForAction?.let { post ->
         AlertDialog(
             onDismissRequest = { selectedPostForAction = null },
@@ -1999,6 +2127,19 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     }
                     if (post.note.isNotBlank()) {
                         Text(post.note, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val postBmp = remember(post.imageBase64) { decodeBase64Bitmap(post.imageBase64) }
+                    if (postBmp != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Image(
+                            bitmap = postBmp.asImageBitmap(),
+                            contentDescription = "Observasjonsbilde",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
                     }
                     Text(
                         text = String.format(Locale.US, "%.5f, %.5f", post.lat, post.lon),
@@ -2051,6 +2192,14 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             onSaveAsPlace = { placeName ->
                 viewModel.addCustomPlace(placeName, point.latitude, point.longitude)
                 pendingPostLocation = null
+            },
+            onOpenWildlifeLogger = {
+                pendingPostLocation = null
+                isMovingObsPoint = false
+                wildlifeObsDraft = WildlifeObsDraft(
+                    point = point,
+                    propertyLabel = propLabel,
+                )
             },
             onSave = { name, note, category, flightDeg, sectorDeg, radiusM ->
                 viewModel.addHuntingPost(
@@ -3124,6 +3273,7 @@ private fun HudScaleBar(
 
 @Composable
 private fun QuickActionSheetContent(
+    onLogWildlife: () -> Unit,
     onNewPostHere: () -> Unit,
     onNewPostAtMapCenter: () -> Unit,
     onNewPlaceAtGps: () -> Unit = {},
@@ -3141,6 +3291,17 @@ private fun QuickActionSheetContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Lag post/Stedsnavn", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Button(
+            onClick = onLogWildlife,
+            modifier = Modifier.fillMaxWidth(),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFD97706),
+            ),
+        ) {
+            Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Logg sett vilt (Elg / Hjort / Rådyr)", fontWeight = FontWeight.Bold)
+        }
         Button(
             onClick = onNewPostHere,
             modifier = Modifier.fillMaxWidth(),
@@ -3523,27 +3684,33 @@ private fun MeasureCard(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Button(
                     onClick = onPickPlaces,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.15f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    Text("Stedsnavn", fontSize = 12.sp)
+                    Text("Stedsnavn", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
                 if (currentGps != null) {
                     OutlinedButton(
                         onClick = { onAddGpsStart(currentGps.lat, currentGps.lon) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1.1f),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     ) {
-                        Text("+ Min GPS", fontSize = 12.sp)
+                        Text("+ Min GPS", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                     }
                 }
                 OutlinedButton(
                     onClick = onClear,
                     enabled = points.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.75f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    Text("Tøm", fontSize = 12.sp)
+                    Text("Tøm", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -4704,6 +4871,7 @@ private fun NewPostDialog(
     defaultPropertyLabel: String,
     onDismiss: () -> Unit,
     onSaveAsPlace: ((String) -> Unit)? = null,
+    onOpenWildlifeLogger: (() -> Unit)? = null,
     onSave: (
         name: String,
         note: String,
@@ -4754,6 +4922,18 @@ private fun NewPostDialog(
                             onClick = { isPlaceName = true },
                             label = { Text("Stedsnavn") },
                         )
+                    }
+                }
+
+                if (onOpenWildlifeLogger != null && category == PostCategory.VILT_OBSERERT && !isPlaceName) {
+                    Button(
+                        onClick = onOpenWildlifeLogger,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFD97706),
+                        ),
+                    ) {
+                        Text("Åpne detaljert viltlogger (Elg / Hjort / Rådyr)", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -5053,4 +5233,649 @@ private fun cardinalFromDeg(deg: Double): String {
     val dirs = listOf("N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV")
     val idx = (((deg + 22.5) % 360.0) / 45.0).toInt().coerceIn(0, 7)
     return dirs[idx]
+}
+
+private enum class WildlifeSpecies(val label: String, val categories: List<String>) {
+    ELG("Elg", listOf("Kalv", "Fjordyr", "Ungdyr", "Ku", "Spissokse", "Okse")),
+    HJORT("Hjort", listOf("Kalv", "Spissbukk", "Ung kolle", "Voksen kolle", "Bukk")),
+    RADYR("Rådyr", listOf("Kje", "Ungdyr", "Geit", "Bukk")),
+}
+
+private data class WildlifeObsDraft(
+    val point: GeoPoint,
+    val propertyLabel: String = "",
+    val species: WildlifeSpecies = WildlifeSpecies.HJORT,
+    val selectedCategory: String = "Voksen kolle",
+    val directionDeg: Float? = 45f,
+    val quantity: Int = 1,
+    val note: String = "",
+    val imageBase64: String? = null,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val shareToTeamChat: Boolean = false,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WildlifeObservationSheet(
+    draft: WildlifeObsDraft,
+    gpsLat: Double?,
+    gpsLon: Double?,
+    windInfo: WindInfo?,
+    teamEnabled: Boolean,
+    onDraftChange: (WildlifeObsDraft) -> Unit,
+    onMovePoint: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (WildlifeObsDraft) -> Unit,
+) {
+    val context = LocalContext.current
+    var showNoteField by remember { mutableStateOf(draft.note.isNotBlank()) }
+    val timeFmt = remember { SimpleDateFormat("d. MMM HH:mm", Locale.forLanguageTag("nb-NO")) }
+    val cameraFile = remember { File(context.cacheDir, "nasost_obs_photo.jpg") }
+    val cameraUri = remember {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cameraFile)
+    }
+    val takeObsPictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { success ->
+        if (success && cameraFile.exists()) {
+            val encoded = encodeCompressedJpegBase64(cameraFile)
+            if (encoded != null) {
+                onDraftChange(draft.copy(imageBase64 = encoded))
+            }
+        }
+    }
+
+    val distanceText = remember(draft.point, gpsLat, gpsLon) {
+        if (gpsLat == null || gpsLon == null) {
+            "Ukjent GPS"
+        } else {
+            val gpsPt = GeoPoint(gpsLat, gpsLon)
+            val distM = gpsPt.distanceToAsDouble(draft.point).toInt()
+            if (distM < 10) {
+                "0 m (Min GPS)"
+            } else {
+                val brg = bearingDegrees(LatLon(gpsLat, gpsLon), LatLon(draft.point.latitude, draft.point.longitude))
+                "$distM m ${cardinalFromDeg(brg)}"
+            }
+        }
+    }
+
+    val weatherText = windInfo?.let {
+        "${String.format(Locale.US, "%.0f", it.temperatureC)} °C • ${it.cardinalFrom} ${String.format(Locale.US, "%.1f", it.speedMs)} m/s"
+    } ?: "Ikke lastet"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 6.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Header: • SETT + Logg det du ser + X
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEF4444)),
+                )
+                Text(
+                    text = "SETT • LOGG DET DU SER",
+                    color = Color(0xFFD6E3D9),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Lukk", tint = Color(0xFF9EB0A3))
+            }
+        }
+
+        // Species selector: Elg, Hjort, Rådyr
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WildlifeSpecies.entries.forEach { sp ->
+                val selected = draft.species == sp
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) Color(0xFF1E3224) else Color(0xFF18231B),
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) Color(0xFF4ADE80) else Color(0x24FFFFFF),
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            val defaultCat = sp.categories.firstOrNull() ?: ""
+                            onDraftChange(draft.copy(species = sp, selectedCategory = defaultCat))
+                        },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = sp.label,
+                            color = if (selected) Color(0xFF4ADE80) else Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+
+        // HENTET FRA PUNKTET card
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF18231B),
+            border = BorderStroke(1.dp, Color(0x24FFFFFF)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444)),
+                    )
+                    Text(
+                        text = "HENTET FRA PUNKTET",
+                        color = Color(0xFF9EB0A3),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("POSISJON", color = Color(0xFF7D9183), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = String.format(Locale.US, "%.5f, %.5f", draft.point.latitude, draft.point.longitude),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AVSTAND", color = Color(0xFF7D9183), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = distanceText,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("TIDSPUNKT", color = Color(0xFF7D9183), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = timeFmt.format(Date(draft.timestampMillis)),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("VÆR", color = Color(0xFF7D9183), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = weatherText,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Punkt satt + FLYTT PUNKT
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF18231B),
+            border = BorderStroke(1.dp, Color(0x24FFFFFF)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444)),
+                    )
+                    Text(
+                        text = "Punkt satt • $distanceText",
+                        color = Color(0xFFD6E3D9),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "FLYTT PUNKT",
+                    color = Color(0xFFF97316),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onMovePoint() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        // KJØNN / KATEGORI
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "KJØNN / KATEGORI",
+                color = Color(0xFF9EB0A3),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                draft.species.categories.forEach { cat ->
+                    val selected = draft.selectedCategory == cat
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) Color(0xFF2B1B17) else Color(0xFF18231B),
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) Color(0xFFEF4444) else Color(0x24FFFFFF),
+                        ),
+                        modifier = Modifier.clickable {
+                            onDraftChange(draft.copy(selectedCategory = cat))
+                        },
+                    ) {
+                        Text(
+                            text = cat,
+                            color = if (selected) Color.White else Color(0xFFD6E3D9),
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // RETNING DYRET GIKK (compass dial + direction readout + wind + Ukjent retning)
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF18231B),
+            border = BorderStroke(1.dp, Color(0x24FFFFFF)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ObservationDirectionDial(
+                    angleDeg = draft.directionDeg,
+                    onAngleChange = { deg ->
+                        onDraftChange(draft.copy(directionDeg = deg))
+                    },
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "RETNING DYRET GIKK",
+                        color = Color(0xFF9EB0A3),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                    )
+                    Text(
+                        text = draft.directionDeg?.let {
+                            "${cardinalFromDeg(it.toDouble())} · ${it.toInt()}°"
+                        } ?: "Ukjent retning",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = windInfo?.let { "--- VIND FRA ${it.cardinalFrom}" } ?: "--- VIND UKJENT",
+                        color = Color(0xFF9EB0A3),
+                        fontSize = 12.sp,
+                    )
+                    val isUnknown = draft.directionDeg == null
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isUnknown) Color(0xFF2B1B17) else Color(0xFF223127),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isUnknown) Color(0xFFEF4444) else Color(0x24FFFFFF),
+                        ),
+                        modifier = Modifier.clickable {
+                            onDraftChange(
+                                draft.copy(directionDeg = if (isUnknown) 0f else null),
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = "UKJENT RETNING",
+                            color = if (isUnknown) Color(0xFFFCA5A5) else Color(0xFFD6E3D9),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Antall (- 1 stk +) + Camera + Note
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF18231B),
+                border = BorderStroke(1.dp, Color(0x24FFFFFF)),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (draft.quantity > 1) onDraftChange(draft.copy(quantity = draft.quantity - 1))
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Text("−", color = Color(0xFFEF4444), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "${draft.quantity} stk",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(
+                        onClick = {
+                            if (draft.quantity < 99) onDraftChange(draft.copy(quantity = draft.quantity + 1))
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Text("+", color = Color(0xFF4ADE80), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (draft.imageBase64 != null) Color(0xFF1E3224) else Color(0xFF18231B),
+                border = BorderStroke(
+                    1.dp,
+                    if (draft.imageBase64 != null) Color(0xFF4ADE80) else Color(0x24FFFFFF),
+                ),
+                modifier = Modifier
+                    .size(46.dp)
+                    .clickable { takeObsPictureLauncher.launch(cameraUri) },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.PhotoCamera,
+                        contentDescription = "Ta bilde",
+                        tint = if (draft.imageBase64 != null) Color(0xFF4ADE80) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (showNoteField || draft.note.isNotBlank()) Color(0xFF1E3224) else Color(0xFF18231B),
+                border = BorderStroke(
+                    1.dp,
+                    if (showNoteField || draft.note.isNotBlank()) Color(0xFF4ADE80) else Color(0x24FFFFFF),
+                ),
+                modifier = Modifier
+                    .size(46.dp)
+                    .clickable { showNoteField = !showNoteField },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Notat",
+                        tint = if (showNoteField || draft.note.isNotBlank()) Color(0xFF4ADE80) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        val obsBmp = remember(draft.imageBase64) { decodeBase64Bitmap(draft.imageBase64) }
+        if (obsBmp != null) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Image(
+                    bitmap = obsBmp.asImageBitmap(),
+                    contentDescription = "Observasjonsbilde",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xCC000000),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clickable { onDraftChange(draft.copy(imageBase64 = null)) },
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Fjern bilde",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(16.dp),
+                    )
+                }
+            }
+        }
+
+        if (showNoteField) {
+            OutlinedTextField(
+                value = draft.note,
+                onValueChange = { onDraftChange(draft.copy(note = it)) },
+                label = { Text("Notat (f.eks. retning, fart, kalv med ku)") },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 2,
+            )
+        }
+
+        if (teamEnabled) {
+            DarkLayerToggleRow(
+                label = "Del observasjon i lagchat",
+                checked = draft.shareToTeamChat,
+                onCheckedChange = { onDraftChange(draft.copy(shareToTeamChat = it)) },
+            )
+        }
+
+        // Bottom actions: AVBRYT + LAGRE OBSERVASJON
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+            ) {
+                Text("AVBRYT", color = Color(0xFFD6E3D9), fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = { onSave(draft) },
+                modifier = Modifier.weight(1.6f),
+                shape = RoundedCornerShape(24.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFF97316),
+                ),
+            ) {
+                Text("LAGRE OBSERVASJON", color = Color.White, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun ObservationDirectionDial(
+    angleDeg: Float?,
+    onAngleChange: (Float) -> Unit,
+) {
+    val labelPaint = remember {
+        android.graphics.Paint().apply {
+            color = AndroidColor.argb(200, 214, 227, 217)
+            textSize = 26f
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+            isFakeBoldText = true
+        }
+    }
+
+    fun angleFromOffset(offset: Offset, sizePx: Float): Float {
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f
+        val dx = offset.x - cx
+        val dy = offset.y - cy
+        val deg = Math.toDegrees(atan2(dx.toDouble(), -dy.toDouble()))
+        return ((deg + 360.0) % 360.0).toFloat()
+    }
+
+    Canvas(
+        modifier = Modifier
+            .size(104.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    onAngleChange(angleFromOffset(offset, size.width.toFloat()))
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, _ ->
+                    change.consume()
+                    onAngleChange(angleFromOffset(change.position, size.width.toFloat()))
+                }
+            },
+    ) {
+        val r = size.minDimension / 2f
+        val center = Offset(r, r)
+
+        drawCircle(
+            color = Color(0xFF101812),
+            radius = r,
+            center = center,
+        )
+        drawCircle(
+            color = Color(0x33FFFFFF),
+            radius = r - 2f,
+            center = center,
+            style = Stroke(width = 2f),
+        )
+
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawText("N", center.x, 24f, labelPaint)
+            canvas.nativeCanvas.drawText("S", center.x, size.height - 8f, labelPaint)
+            canvas.nativeCanvas.drawText("Ø", size.width - 14f, center.y + 9f, labelPaint)
+            canvas.nativeCanvas.drawText("V", 14f, center.y + 9f, labelPaint)
+        }
+
+        if (angleDeg != null) {
+            val rad = Math.toRadians(angleDeg.toDouble())
+            val tip = Offset(
+                x = center.x + (sin(rad) * (r - 22f)).toFloat(),
+                y = center.y - (cos(rad) * (r - 22f)).toFloat(),
+            )
+            val tail = Offset(
+                x = center.x - (sin(rad) * (r - 28f)).toFloat(),
+                y = center.y + (cos(rad) * (r - 28f)).toFloat(),
+            )
+
+            drawLine(
+                color = Color(0x88EF4444),
+                start = tail,
+                end = center,
+                strokeWidth = 3f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f),
+            )
+            drawLine(
+                color = Color(0xFFEF4444),
+                start = center,
+                end = tip,
+                strokeWidth = 5f,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = Color(0xFFEF4444),
+                radius = 7f,
+                center = center,
+            )
+            drawCircle(
+                color = Color(0xFFEF4444),
+                radius = 6f,
+                center = tip,
+            )
+        } else {
+            drawCircle(
+                color = Color(0xFF7D9183),
+                radius = 5f,
+                center = center,
+            )
+        }
+    }
 }

@@ -76,6 +76,7 @@ data class HuntingPost(
     val safeSectorCenterDeg: Float? = null,
     val safeSectorWidthDeg: Float = 90f,
     val safetyRadiusMeters: Int = 150,
+    val imageBase64: String? = null,
 )
 
 data class HourlyForecast(

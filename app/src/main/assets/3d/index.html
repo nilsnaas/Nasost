@@ -172,7 +172,7 @@
       <button id="btn-flyfoto" class="chip active" type="button">Flyfoto</button>
       <button id="btn-topo" class="chip" type="button">Topo</button>
       <button id="btn-gray" class="chip" type="button">Gråtone</button>
-      <button id="btn-dem" class="chip active" type="button">1m LiDAR</button>
+      <button id="btn-dem" class="chip" type="button">Mapterhorn</button>
       <button id="btn-trails" class="chip active" type="button">Traktorveier</button>
       <button id="btn-pitch" class="chip orange" type="button">Tilt 62°</button>
     </div>
@@ -182,7 +182,7 @@
   <script>
     const NASOST_CENTER = [9.055, 59.165];
     let currentBase = 'flyfoto';
-    let useLidarDem = true;
+    let useLidarDem = false;
     let showTrails = true;
     let isTilted = true;
     let gpsMarker = null;
@@ -194,6 +194,7 @@
       pitch: 62,
       bearing: 235,
       maxPitch: 80,
+      antialias: true,
       style: {
         version: 8,
         sources: {
@@ -241,7 +242,7 @@
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
     map.on('load', async () => {
-      map.setTerrain({ source: 'lidar-dem', exaggeration: 1.5 });
+      map.setTerrain({ source: 'terrain-dem', exaggeration: 1.5 });
       if (typeof map.setSky === 'function') {
         map.setSky({
           'sky-color': '#88c6fc',

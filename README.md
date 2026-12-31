@@ -16,14 +16,29 @@ Android-app (Kotlin / Jetpack Compose) for jaktlaget **NåsØst** i Drangedal, b
 - **Avstandsmåler, avstandsringer, kompass & turstatistikk:** Mål avstand i meter/km og retning i grader, slå på konsentriske avstandsringer (`75 m`, `150 m`, `300 m`, `400 m`), roter kartet etter kompass (*Heading-up*), se eget GPS-spor med gått distanse og høyde (moh.), og se målestokk rett på kartet.
 - **Vind, værmelding, soltider & vitringskjegle (Yr / MET):** Viser vindretning, vindstyrke (`m/s`), temperatur, soloppgang/solnedgang (`sunrise/3.0`) og valgfri vitringskjegle (`350 m`) fra din posisjon.
 - **Live posisjon, status, hund (Traccar) & chat (Cloudflare Worker + KV):** Valgfri posisjonsdeling med jegerstatus (*På post*, *Går på los*, *Pause / ferdig*), 1-trykks *Skutt / Hjelp* og *Ettersøk*-varsel (med mulighet for sletting direkte fra kart, hurtigmeny eller poster-liste), Traccar 4G-hundesporing med los-indikator, og lag-chat (7 dagers historikk, bilde fra mobilkamera med fullskjerm/rotering, varsel ved ny melding og admin-tømming).
-- **3D-terrengvisning (MapLibre GL JS + Mapterhorn & 1 m LiDAR):** Egen **`3D`**-knapp både i Android-appen og på Web/iPhone (`docs/3d.html`) med ekte 3D-tilting (`pitch`), himmel/horisont, Esri-flyfoto eller Kartverket Topo/Gråtone, valgfrie **stedsnavn** (`wms.stedsnavnenkel`), **Uthev terreng**-knapp med glødende ytterkant, samt lagrede jaktposter, traktorveier og teiggrenser (`7/5, 7/33, 7/34` og `7/6`) oppå Mapterhorn (sømløs horisont) eller lokal 1 m LiDAR-høydemodell (offline).
+- **Detaljerte stedsnavn & eget kartarbeid:** 350 lokale stedsnavn (`nasost_stedsnavn.json`) fra Kartverket og papirkart rundt NåsØst (inkludert nord-vest). Trykk på et navn for å flytte det (dra-og-slipp på Web/iPhone, *Flytt på kart* på Android), endre navn eller slette duplikater. Nye navn legges inn via **Lag post/Stedsnavn**, og hele listen kan synkes med laget (**Del navn (sky)** / **Hent fra laget** med bekreftelse) eller eksporteres/importeres som `.json` og `.gpx`. Egen **Oppdater**-knapp laster endringer uten omstart.
+- **3D-terrengvisning (MapLibre GL JS + Mapterhorn & 1 m LiDAR):** Egen **`3D`**-knapp både i Android-appen og på Web/iPhone (`docs/3d.html`) med ekte 3D-tilting (`pitch`), himmel/horisont, Esri-flyfoto eller Kartverket Topo/Gråtone, skarpe stående vektor-stedsnavn, **Terreng: Dempet / Kun grense / Av**, samt lagrede jaktposter, traktorveier og teiggrenser (`7/5, 7/33, 7/34` og `7/6`) oppå Mapterhorn (sømløs horisont) eller lokal 1 m LiDAR-høydemodell (offline).
 - **To skjermlayout & automatisk lagring:** Velg mellom **Mørkegrønn HUD (Fullskjerm)** og **Aktiv Jaktmodus (Telemetri / Delt skjerm)** med kompass, grensemåler, lagstatus og hurtigknapper i Innstillinger. Alle layout- og kartvalg lagres automatisk mellom oppstarter. Typografi bruker **Plus Jakarta Sans** lokalt i appen.
 - **Offline-kart & innstillinger:** Last ned kartutsnitt (zoom 12–16) til lokal cache. Egen **Innstillinger**-knapp for *Vis live-data*, *Vis posisjonslinje (Du står på…)*, *Vis terrengstatus (innenfor/utenfor)*, terrengvarsel (vibrasjon), *Varsle ved ny lag-melding*, batterisparing på post og rødt skumringsfilter.
-- **iPhone / Web-versjon (PWA v4):** I mappen `docs/` ligger en komplett nettløsning for iPhone-jegere (GitHub Pages: `https://nilsnaas.github.io/Nasost/` og `3d.html`), som deler Kartverket-kart, LiDAR-traktorveier, 3D-terrengvisning, Yr-vær + soltider (`sunrise/3.0`), Cloudflare Worker-synk/chat, felles sky-poster, jegerstatus, *Skutt / Hjelp* & *Ettersøk*-varsler, 150 m sikkerhetssirkler, 90° trygg skuddsektor, fluktretning-pil på skuddplass og teig-fallback med Android-appen.
+- **iPhone / Web-versjon (PWA v11):** I mappen `docs/` ligger en komplett nettløsning for iPhone-jegere (GitHub Pages: `https://nilsnaas.github.io/Nasost/` og `3d.html`), som deler Kartverket-kart, LiDAR-traktorveier, 350 redigerbare stedsnavn, 3D-terrengvisning, Yr-vær + soltider (`sunrise/3.0`), Cloudflare Worker-synk/chat, felles sky-poster, jegerstatus, *Skutt / Hjelp* & *Ettersøk*-varsler, 150 m sikkerhetssirkler, 90° trygg skuddsektor, fluktretning-pil på skuddplass og teig-fallback med Android-appen.
+
+## Bruksanvisning for iPhone-brukere
+
+### Hva er NåsØst Jaktkart?
+Eg holder på med å lage ein egen versjon av Wehunt for jaktlaget, tilpasset vårt eget terreng med lokale teiger, traktorveier og stedsnavn. Android-versjonen ligger på Google Play så der er det egen app. Eg kan lage egen app til iPhone også hvis det viser seg at den blir brukt, men enn så lenge bruker iPhone-jegere nettversjonen rett i Safari. Bikkja kommer også inn på kartet etterhvert.
+
+### Steg for steg på iPhone
+1. **Åpne i Safari:** Gå til `https://nilsnaas.github.io/Nasost/` i Safari (ikke via meldingsapp-visning).
+2. **Legg til på Hjem-skjerm:** Trykk på **Del**-ikonet nederst i Safari (firkant med pil opp), rull litt ned og velg **Legg til på Hjem-skjerm** → **Legg til**. Da får du et eget ikon på skjermen som åpner kartet i fullskjerm som en vanlig app.
+3. **Tillat GPS:** Når appen spør om stedstjenester, velg **Tillat mens appen brukes**, så ser du hvor du står, hvilket gnr/bnr du er på og om du er innenfor jaktterrenget (`7/5, 7/33, 7/34` eller `7/6`).
+4. **Koble deg til jaktlaget:** Trykk på **Jaktlag** nederst → skriv inn navnet ditt og lagkoden du har fått → slå på **Del posisjon med laget** → trykk **Lagre**. Nå ser du de andre jegerne, lag-chatten og kan sende *Skutt / Hjelp* eller *Ettersøk*.
+5. **Legg til poster og stedsnavn:** Trykk på **`+`** nederst i midten for å åpne **Lag post/Stedsnavn**. Velg type (*Jaktpost*, *Skuddplass*, *Stedsnavn* osv.) og lagre. Eksisterende stedsnavn kan dras rett på plass med fingeren på kartet.
+6. **Del og oppdater stedsnavn:** Åpne **Kartlag** → **Gå gjennom, slett duplikater & eksporter stedsnavn**. Der kan du trykke **Hent fra laget (sky)**, **Del til laget (sky)** eller **Oppdater** for å få siste nytt uten å starte appen på nytt.
+7. **Se terrenget i 3D:** Trykk på **`3D`**-knappen til høyre på kartet for å vippe kartet i 3D over flyfoto eller topokart med to fingre.
 
 ## Bygging
 
-- **Versjon:** `3.10` (`versionCode = 31`)
+- **Versjon:** `3.23` (`versionCode = 44`)
 - **Pakkenavn (`applicationId`):** `no.nils.nasost`
 - **Minimum / Target SDK:** Android 8.0 (API 26) / API 36
 

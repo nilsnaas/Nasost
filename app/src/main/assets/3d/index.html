@@ -222,7 +222,7 @@
           },
           'stedsnavn-wms': {
             type: 'raster',
-            tiles: ['https://wms.geonorge.no/skwms1/wms.stedsnavnenkel?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=stedsnavn&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
+            tiles: ['https://wms.geonorge.no/skwms1/wms.stedsnavnenkel?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=stedsnavnenkel&STYLES=&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
             tileSize: 256
           },
           'terrain-dem': {
@@ -272,21 +272,21 @@
           type: 'fill',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'fill-color': '#22C55E', 'fill-opacity': 0.34 }
+          paint: { 'fill-color': '#4ADE80', 'fill-opacity': 0.42 }
         });
         map.addLayer({
           id: 'terrain-nils-glow',
           type: 'line',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'line-color': '#86EFAC', 'line-width': 8, 'line-blur': 5, 'line-opacity': 0.65 }
+          paint: { 'line-color': '#FFFFFF', 'line-width': 6, 'line-opacity': 0.55 }
         });
         map.addLayer({
           id: 'terrain-nils-line',
           type: 'line',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'line-color': '#4ADE80', 'line-width': 4 }
+          paint: { 'line-color': '#22C55E', 'line-width': 3.5 }
         });
 
         map.addLayer({
@@ -294,21 +294,50 @@
           type: 'fill',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'fill-color': '#F59E0B', 'fill-opacity': 0.34 }
+          paint: { 'fill-color': '#FACC15', 'fill-opacity': 0.42 }
         });
         map.addLayer({
           id: 'terrain-gunnar-glow',
           type: 'line',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'line-color': '#FDE68A', 'line-width': 8, 'line-blur': 5, 'line-opacity': 0.65 }
+          paint: { 'line-color': '#FFFFFF', 'line-width': 6, 'line-opacity': 0.55 }
         });
         map.addLayer({
           id: 'terrain-gunnar-line',
           type: 'line',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'line-color': '#FBBF24', 'line-width': 4 }
+          paint: { 'line-color': '#F59E0B', 'line-width': 3.5 }
+        });
+
+        // Key local place & parcel labels in 3D
+        const localLabels = {
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.054, 59.160] }, properties: { title: 'Nås / 7/5' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.066, 59.176] }, properties: { title: '7/34' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.050, 59.152] }, properties: { title: '7/33' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.060, 59.184] }, properties: { title: '7/6 (Gunnar)' } },
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.082, 59.155] }, properties: { title: 'Nakksjø' } }
+          ]
+        };
+        map.addSource('local-labels', { type: 'geojson', data: localLabels });
+        map.addLayer({
+          id: 'local-labels-layer',
+          type: 'symbol',
+          source: 'local-labels',
+          layout: {
+            'text-field': ['get', 'title'],
+            'text-size': 13,
+            'text-anchor': 'center',
+            'text-allow-overlap': true
+          },
+          paint: {
+            'text-color': '#FFFFFF',
+            'text-halo-color': '#0A190F',
+            'text-halo-width': 2
+          }
         });
       } catch (e) {
         console.warn('Kunne ikke laste jaktterreng:', e);
@@ -398,17 +427,20 @@
     document.getElementById('btn-names').addEventListener('click', () => {
       showNames = !showNames;
       map.setLayoutProperty('layer-stedsnavn', 'visibility', showNames ? 'visible' : 'none');
+      if (map.getLayer('local-labels-layer')) {
+        map.setLayoutProperty('local-labels-layer', 'visibility', showNames ? 'visible' : 'none');
+      }
       document.getElementById('btn-names').classList.toggle('active', showNames);
     });
 
     document.getElementById('btn-highlight').addEventListener('click', () => {
       highlightTerrain = !highlightTerrain;
       if (map.getLayer('terrain-nils-fill')) {
-        map.setPaintProperty('terrain-nils-fill', 'fill-opacity', highlightTerrain ? 0.34 : 0.10);
-        map.setPaintProperty('terrain-nils-line', 'line-width', highlightTerrain ? 4 : 2);
+        map.setPaintProperty('terrain-nils-fill', 'fill-opacity', highlightTerrain ? 0.42 : 0.10);
+        map.setPaintProperty('terrain-nils-line', 'line-width', highlightTerrain ? 3.5 : 2);
         map.setLayoutProperty('terrain-nils-glow', 'visibility', highlightTerrain ? 'visible' : 'none');
-        map.setPaintProperty('terrain-gunnar-fill', 'fill-opacity', highlightTerrain ? 0.34 : 0.10);
-        map.setPaintProperty('terrain-gunnar-line', 'line-width', highlightTerrain ? 4 : 2);
+        map.setPaintProperty('terrain-gunnar-fill', 'fill-opacity', highlightTerrain ? 0.42 : 0.10);
+        map.setPaintProperty('terrain-gunnar-line', 'line-width', highlightTerrain ? 3.5 : 2);
         map.setLayoutProperty('terrain-gunnar-glow', 'visibility', highlightTerrain ? 'visible' : 'none');
       }
       document.getElementById('btn-highlight').classList.toggle('active', highlightTerrain);

@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import no.nils.nasost.data.CustomPlaceName
 import no.nils.nasost.data.DogLocation
 import no.nils.nasost.data.GpxTrack
 import no.nils.nasost.data.HunterStatus
@@ -71,6 +74,9 @@ data class NasOstUiState(
     val showDistanceRings: Boolean = false,
     val showOwnTrack: Boolean = true,
     val showPostLabels: Boolean = true,
+    val showCustomPlaceNames: Boolean = true,
+    val customPlaceNames: List<CustomPlaceName> = emptyList(),
+    val movingPlaceId: String? = null,
     val ownTrack: List<LatLon> = emptyList(),
     val ownTrackDistanceMeters: Int = 0,
     val showNilsTerrain: Boolean = true,
@@ -164,6 +170,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             showDistanceRings = prefs.getBoolean("show_dist_rings", false),
             showOwnTrack = prefs.getBoolean("show_own_track", true),
             showPostLabels = prefs.getBoolean("show_post_labels", true),
+            showCustomPlaceNames = prefs.getBoolean("show_custom_places", true),
             showNilsTerrain = prefs.getBoolean("show_nils_terrain", true),
             showGunnarTerrain = prefs.getBoolean("show_gunnar_terrain", true),
             showLiveData = prefs.getBoolean("show_live_data", true),
@@ -186,8 +193,96 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<NasOstUiState> = _uiState.asStateFlow()
 
     init {
+        loadCustomPlaceNames()
         refreshWind(terrain.center.lat, terrain.center.lon)
         startTeamSyncLoop()
+    }
+
+    private fun placeNamesFile(): File = File(getApplication<Application>().filesDir, "custom_place_names.json")
+
+    private fun loadCustomPlaceNames() {
+        val jsonParser = Json { ignoreUnknownKeys = true }
+        val loaded = runCatching {
+            val file = placeNamesFile()
+            val raw = if (file.exists()) {
+                file.readText()
+            } else {
+                getApplication<Application>().assets.open("nasost_stedsnavn.json")
+                    .bufferedReader().use { it.readText() }
+            }
+            jsonParser.decodeFromString<List<CustomPlaceName>>(raw)
+        }.getOrDefault(emptyList())
+        _uiState.update { it.copy(customPlaceNames = loaded) }
+    }
+
+    private fun saveCustomPlaceNames(list: List<CustomPlaceName>) {
+        runCatching {
+            placeNamesFile().writeText(Json.encodeToString(list))
+        }
+    }
+
+    fun setShowCustomPlaceNames(show: Boolean) {
+        prefs.edit().putBoolean("show_custom_places", show).apply()
+        _uiState.update { it.copy(showCustomPlaceNames = show) }
+    }
+
+    fun startMovingPlace(id: String) {
+        val p = _uiState.value.customPlaceNames.firstOrNull { it.id == id } ?: return
+        _uiState.update {
+            it.copy(
+                movingPlaceId = id,
+                statusMessage = "Trykk på kartet der «${p.name}» skal ligge",
+            )
+        }
+    }
+
+    fun cancelMovingPlace() = _uiState.update { it.copy(movingPlaceId = null) }
+
+    fun movePlaceTo(id: String, lat: Double, lon: Double) {
+        val current = _uiState.value.customPlaceNames
+        val target = current.firstOrNull { it.id == id } ?: return
+        val updated = current.map {
+            if (it.id == id) it.copy(lat = lat, lon = lon) else it
+        }
+        saveCustomPlaceNames(updated)
+        _uiState.update {
+            it.copy(
+                customPlaceNames = updated,
+                movingPlaceId = null,
+                statusMessage = "Flyttet «${target.name}»",
+            )
+        }
+    }
+
+    fun renamePlace(id: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        val updated = _uiState.value.customPlaceNames.map {
+            if (it.id == id) it.copy(name = clean) else it
+        }
+        saveCustomPlaceNames(updated)
+        _uiState.update { it.copy(customPlaceNames = updated, statusMessage = "Oppdaterte navn til «$clean»") }
+    }
+
+    fun addCustomPlace(name: String, lat: Double, lon: Double) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        val item = CustomPlaceName(
+            id = "usr_${System.currentTimeMillis()}",
+            name = clean,
+            lat = lat,
+            lon = lon,
+            source = "egendefinert",
+        )
+        val updated = listOf(item) + _uiState.value.customPlaceNames
+        saveCustomPlaceNames(updated)
+        _uiState.update { it.copy(customPlaceNames = updated, statusMessage = "La til stedsnavn «$clean»") }
+    }
+
+    fun deleteCustomPlace(id: String) {
+        val updated = _uiState.value.customPlaceNames.filterNot { it.id == id }
+        saveCustomPlaceNames(updated)
+        _uiState.update { it.copy(customPlaceNames = updated, statusMessage = "Stedsnavn slettet") }
     }
 
     private fun startTeamSyncLoop() {

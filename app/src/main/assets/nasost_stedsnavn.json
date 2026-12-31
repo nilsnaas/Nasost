@@ -1,0 +1,1353 @@
+[
+  {
+    "id": "kv_1",
+    "name": "Eggestø",
+    "lat": 59.16605,
+    "lon": 9.06144,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_2",
+    "name": "Svinkjerrstua",
+    "lat": 59.17653,
+    "lon": 9.04162,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_3",
+    "name": "Augusthålet",
+    "lat": 59.18236,
+    "lon": 9.06836,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_4",
+    "name": "Bjørkkleivsteinen",
+    "lat": 59.17405,
+    "lon": 9.01669,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_5",
+    "name": "Bruslistua",
+    "lat": 59.18824,
+    "lon": 9.04358,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_6",
+    "name": "Saga",
+    "lat": 59.15572,
+    "lon": 9.07394,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_7",
+    "name": "Kåsa",
+    "lat": 59.15122,
+    "lon": 9.04147,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_8",
+    "name": "De østre dalane",
+    "lat": 59.18837,
+    "lon": 9.06358,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_9",
+    "name": "Kåsene",
+    "lat": 59.14744,
+    "lon": 9.04538,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_10",
+    "name": "Orrkjerrkastet",
+    "lat": 59.19988,
+    "lon": 9.0762,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_11",
+    "name": "Lundeheia",
+    "lat": 59.15178,
+    "lon": 9.08297,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_12",
+    "name": "Storemyr",
+    "lat": 59.16412,
+    "lon": 9.05728,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_13",
+    "name": "Lauveveien",
+    "lat": 59.17359,
+    "lon": 9.02927,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_14",
+    "name": "Skærkeliane",
+    "lat": 59.15884,
+    "lon": 9.04321,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_15",
+    "name": "Valankilen",
+    "lat": 59.1763,
+    "lon": 9.07561,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_16",
+    "name": "Einarhølen",
+    "lat": 59.16111,
+    "lon": 9.07613,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_17",
+    "name": "Nåsveien",
+    "lat": 59.15037,
+    "lon": 9.04016,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_18",
+    "name": "Laug",
+    "lat": 59.15235,
+    "lon": 9.05088,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_19",
+    "name": "Storkås",
+    "lat": 59.17821,
+    "lon": 9.08298,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_20",
+    "name": "Bruslia",
+    "lat": 59.18762,
+    "lon": 9.03477,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_21",
+    "name": "Gamlekås",
+    "lat": 59.18089,
+    "lon": 9.08299,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_22",
+    "name": "Nås",
+    "lat": 59.15046,
+    "lon": 9.03981,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_23",
+    "name": "Pøllen",
+    "lat": 59.16146,
+    "lon": 9.08574,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_24",
+    "name": "Tangvollhølen",
+    "lat": 59.15554,
+    "lon": 9.07759,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_25",
+    "name": "Singusdalsveien",
+    "lat": 59.14847,
+    "lon": 9.05066,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_26",
+    "name": "Glosimotveien",
+    "lat": 59.14895,
+    "lon": 9.04325,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_27",
+    "name": "Kjosveien",
+    "lat": 59.14847,
+    "lon": 9.05066,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_28",
+    "name": "Tangvall",
+    "lat": 59.15484,
+    "lon": 9.08125,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_29",
+    "name": "Bjønndalsrapet",
+    "lat": 59.16958,
+    "lon": 9.00636,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_30",
+    "name": "Lauvskåta",
+    "lat": 59.19183,
+    "lon": 9.03887,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_31",
+    "name": "Vålejordet",
+    "lat": 59.15817,
+    "lon": 9.01192,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_32",
+    "name": "Hegnaliane",
+    "lat": 59.15074,
+    "lon": 9.02577,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_33",
+    "name": "Åkre skule",
+    "lat": 59.15466,
+    "lon": 9.01681,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_34",
+    "name": "Sletta",
+    "lat": 59.15875,
+    "lon": 9.01076,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_35",
+    "name": "Ulvekula",
+    "lat": 59.19317,
+    "lon": 9.05179,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_36",
+    "name": "Våleliane",
+    "lat": 59.16698,
+    "lon": 9.00474,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_37",
+    "name": "Kåsdalsveien",
+    "lat": 59.14388,
+    "lon": 9.02439,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_38",
+    "name": "Åkre-Nås bedehus",
+    "lat": 59.15235,
+    "lon": 9.01748,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_39",
+    "name": "Våle",
+    "lat": 59.16228,
+    "lon": 9.00499,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_40",
+    "name": "Kjosen Samvirkelag",
+    "lat": 59.1517,
+    "lon": 9.01813,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_41",
+    "name": "Åkreveien",
+    "lat": 59.15111,
+    "lon": 9.01405,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_42",
+    "name": "Nakksjø",
+    "lat": 59.18579,
+    "lon": 9.088,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_43",
+    "name": "Kåsgrenda",
+    "lat": 59.14412,
+    "lon": 9.0307,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_44",
+    "name": "Hegna",
+    "lat": 59.14955,
+    "lon": 9.02077,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_45",
+    "name": "Åkre",
+    "lat": 59.15208,
+    "lon": 9.01309,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_46",
+    "name": "Åsheim",
+    "lat": 59.15447,
+    "lon": 9.00768,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_47",
+    "name": "Kabbestulveien",
+    "lat": 59.18697,
+    "lon": 9.09441,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_48",
+    "name": "Handølt",
+    "lat": 59.14261,
+    "lon": 9.0658,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_49",
+    "name": "Andholt",
+    "lat": 59.14194,
+    "lon": 9.06773,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_50",
+    "name": "Åkre",
+    "lat": 59.15082,
+    "lon": 9.00613,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_51",
+    "name": "Bråtane",
+    "lat": 59.19788,
+    "lon": 9.02204,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_52",
+    "name": "Glitsjø",
+    "lat": 59.14194,
+    "lon": 9.0845,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_53",
+    "name": "Skarpodde",
+    "lat": 59.147,
+    "lon": 9.00083,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_54",
+    "name": "Feset",
+    "lat": 59.20626,
+    "lon": 9.0349,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_55",
+    "name": "Storbumellom",
+    "lat": 59.20926,
+    "lon": 9.06721,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_56",
+    "name": "Fjerdingskleiv",
+    "lat": 59.21022,
+    "lon": 9.07973,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_57",
+    "name": "Kolskottet",
+    "lat": 59.21328,
+    "lon": 9.07141,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_58",
+    "name": "Røydalsbekken",
+    "lat": 59.17377,
+    "lon": 9.05124,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_59",
+    "name": "Gånøyane",
+    "lat": 59.16873,
+    "lon": 9.06363,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_60",
+    "name": "Børøy",
+    "lat": 59.16836,
+    "lon": 9.06981,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_61",
+    "name": "Lauvebekken",
+    "lat": 59.18288,
+    "lon": 9.06205,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_62",
+    "name": "Valand",
+    "lat": 59.17791,
+    "lon": 9.07441,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_63",
+    "name": "Bjorbukta",
+    "lat": 59.16928,
+    "lon": 9.07892,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_64",
+    "name": "Svæla",
+    "lat": 59.19221,
+    "lon": 9.07139,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_65",
+    "name": "Pøllkilen",
+    "lat": 59.1666,
+    "lon": 9.082,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_66",
+    "name": "Meddags standar",
+    "lat": 59.18302,
+    "lon": 9.02084,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_67",
+    "name": "Holdalsbekken",
+    "lat": 59.18334,
+    "lon": 9.09022,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_68",
+    "name": "Høydalsbekken",
+    "lat": 59.18652,
+    "lon": 9.09254,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_69",
+    "name": "Røydalsvasane",
+    "lat": 59.1683,
+    "lon": 9.05843,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_70",
+    "name": "Nærbutjenna",
+    "lat": 59.16448,
+    "lon": 9.05272,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_71",
+    "name": "Røydalsåsen",
+    "lat": 59.17302,
+    "lon": 9.06209,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_72",
+    "name": "Lyarheia",
+    "lat": 59.17619,
+    "lon": 9.05753,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_73",
+    "name": "Kilkroken",
+    "lat": 59.16237,
+    "lon": 9.04836,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_74",
+    "name": "Hestekjerrheia",
+    "lat": 59.16586,
+    "lon": 9.03439,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_75",
+    "name": "Spådalsfjellet",
+    "lat": 59.17894,
+    "lon": 9.044,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_76",
+    "name": "Monnlauvheia",
+    "lat": 59.16541,
+    "lon": 9.0245,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_77",
+    "name": "Sondsåsen",
+    "lat": 59.17172,
+    "lon": 9.07253,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_78",
+    "name": "Lille Eiklitjenna",
+    "lat": 59.17431,
+    "lon": 9.02817,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_79",
+    "name": "Eiklitjørna",
+    "lat": 59.17741,
+    "lon": 9.03032,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_80",
+    "name": "Saumyrkøllen",
+    "lat": 59.18196,
+    "lon": 9.05834,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_81",
+    "name": "Halvfartjenna",
+    "lat": 59.18075,
+    "lon": 9.03649,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_82",
+    "name": "Slipretjørna",
+    "lat": 59.15711,
+    "lon": 9.06306,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_83",
+    "name": "Slipraåsane",
+    "lat": 59.15979,
+    "lon": 9.07037,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_84",
+    "name": "Lille Eiklitjennknuten",
+    "lat": 59.17705,
+    "lon": 9.02276,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_85",
+    "name": "Kortemyrtjørna",
+    "lat": 59.15988,
+    "lon": 9.02643,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_86",
+    "name": "Augustholtjerna",
+    "lat": 59.18186,
+    "lon": 9.07078,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_87",
+    "name": "Eiklitjernknuten",
+    "lat": 59.18074,
+    "lon": 9.0268,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_88",
+    "name": "Eiklitjennstea",
+    "lat": 59.17258,
+    "lon": 9.01619,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_89",
+    "name": "Huskmyrheia",
+    "lat": 59.17574,
+    "lon": 9.01765,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_90",
+    "name": "Refsdalåsen",
+    "lat": 59.15287,
+    "lon": 9.06138,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_91",
+    "name": "Skåtheia",
+    "lat": 59.15889,
+    "lon": 9.0781,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_92",
+    "name": "Nåsnibbtjenna",
+    "lat": 59.15394,
+    "lon": 9.0332,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_93",
+    "name": "Lomtjennåsane",
+    "lat": 59.15359,
+    "lon": 9.06849,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_94",
+    "name": "Litle Nakksjø",
+    "lat": 59.1707,
+    "lon": 9.08741,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_95",
+    "name": "Budalsåsen",
+    "lat": 59.16439,
+    "lon": 9.01342,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_96",
+    "name": "Snikkerbukjerret",
+    "lat": 59.17084,
+    "lon": 9.01089,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_97",
+    "name": "Huvarfjellet",
+    "lat": 59.15668,
+    "lon": 9.01978,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_98",
+    "name": "Mastestykket",
+    "lat": 59.19096,
+    "lon": 9.04961,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_99",
+    "name": "Lomtjern",
+    "lat": 59.15113,
+    "lon": 9.06905,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_100",
+    "name": "Langmyrfjell",
+    "lat": 59.17828,
+    "lon": 9.01131,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_101",
+    "name": "Brunåsen",
+    "lat": 59.16275,
+    "lon": 9.09005,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_102",
+    "name": "Igletjenn",
+    "lat": 59.17391,
+    "lon": 9.09199,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_103",
+    "name": "Igletjennåsane",
+    "lat": 59.17115,
+    "lon": 9.09316,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_104",
+    "name": "Svælerindane",
+    "lat": 59.19183,
+    "lon": 9.06138,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_105",
+    "name": "Bjørndalsrapheia",
+    "lat": 59.17056,
+    "lon": 9.00571,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_106",
+    "name": "Bjønnskærken",
+    "lat": 59.17651,
+    "lon": 9.00531,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_107",
+    "name": "Pøllåsen",
+    "lat": 59.15378,
+    "lon": 9.08417,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_108",
+    "name": "Jonstjern",
+    "lat": 59.18922,
+    "lon": 9.02005,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_109",
+    "name": "Stordalsknuten",
+    "lat": 59.19493,
+    "lon": 9.04556,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_110",
+    "name": "Skåtåsen",
+    "lat": 59.14426,
+    "lon": 9.04394,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_111",
+    "name": "Trentemyrfjellet",
+    "lat": 59.19203,
+    "lon": 9.0769,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_112",
+    "name": "Grebbtjern",
+    "lat": 59.15294,
+    "lon": 9.08895,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_113",
+    "name": "Lille Lauve",
+    "lat": 59.19089,
+    "lon": 9.01847,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_114",
+    "name": "Lille Lomtjenn",
+    "lat": 59.1456,
+    "lon": 9.07011,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_115",
+    "name": "Heitjennåsane",
+    "lat": 59.14743,
+    "lon": 9.07724,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_116",
+    "name": "Bergetjern",
+    "lat": 59.15626,
+    "lon": 9.00504,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_117",
+    "name": "Vålefjell",
+    "lat": 59.18913,
+    "lon": 9.00447,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_118",
+    "name": "Heitjenn",
+    "lat": 59.14436,
+    "lon": 9.0776,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_119",
+    "name": "Den brendte åsen",
+    "lat": 59.14789,
+    "lon": 9.09008,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_120",
+    "name": "Deildalsknuten",
+    "lat": 59.19269,
+    "lon": 9.01101,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_121",
+    "name": "Kvæven",
+    "lat": 59.20041,
+    "lon": 9.04479,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_122",
+    "name": "Store Rupåsen",
+    "lat": 59.20061,
+    "lon": 9.05356,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_123",
+    "name": "Bronåsen",
+    "lat": 59.19483,
+    "lon": 9.01198,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_124",
+    "name": "Kyrkjeåsen",
+    "lat": 59.20119,
+    "lon": 9.0318,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_125",
+    "name": "Skutfjell",
+    "lat": 59.14011,
+    "lon": 9.02157,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_126",
+    "name": "Høymyråsane",
+    "lat": 59.1995,
+    "lon": 9.08221,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_127",
+    "name": "Rupåsen",
+    "lat": 59.2039,
+    "lon": 9.04479,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_128",
+    "name": "Glitsjøen",
+    "lat": 59.14071,
+    "lon": 9.08773,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_129",
+    "name": "Roholtlia",
+    "lat": 59.21274,
+    "lon": 9.0805,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_130",
+    "name": "Roholt",
+    "lat": 59.21236,
+    "lon": 9.08336,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_131",
+    "name": "Sætrestorrbufjellet",
+    "lat": 59.2057,
+    "lon": 9.06481,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_132",
+    "name": "Langoddtjørna",
+    "lat": 59.20432,
+    "lon": 9.08584,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_133",
+    "name": "Skaråsane",
+    "lat": 59.20044,
+    "lon": 9.09439,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_134",
+    "name": "Vesle Rupåsen",
+    "lat": 59.20818,
+    "lon": 9.04799,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_135",
+    "name": "Halvtekkheia",
+    "lat": 59.21081,
+    "lon": 9.07521,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_136",
+    "name": "Åslandstorrbufjellet",
+    "lat": 59.21288,
+    "lon": 9.05813,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_137",
+    "name": "Runde Langoddetjønn",
+    "lat": 59.20758,
+    "lon": 9.08885,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_138",
+    "name": "Langoddtjønn",
+    "lat": 59.20768,
+    "lon": 9.09184,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_139",
+    "name": "Svartbekkfluget",
+    "lat": 59.2004,
+    "lon": 9.00981,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_140",
+    "name": "Klingretjørn",
+    "lat": 59.21348,
+    "lon": 9.0873,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_141",
+    "name": "Heimyrkollen",
+    "lat": 59.20663,
+    "lon": 9.01182,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_142",
+    "name": "Søndreistjenn",
+    "lat": 59.21222,
+    "lon": 9.02077,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_143",
+    "name": "Steintjenn",
+    "lat": 59.20447,
+    "lon": 9.00559,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_144",
+    "name": "Ormtjørn",
+    "lat": 59.20339,
+    "lon": 9.00279,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_145",
+    "name": "Sautjenn",
+    "lat": 59.20696,
+    "lon": 9.00851,
+    "source": "kartverket"
+  },
+  {
+    "id": "kv_146",
+    "name": "Slikkarbergja",
+    "lat": 59.20964,
+    "lon": 9.0092,
+    "source": "kartverket"
+  },
+  {
+    "id": "loc_1",
+    "name": "Sahara",
+    "lat": 59.1855,
+    "lon": 9.0195,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_2",
+    "name": "Meddagsstannar",
+    "lat": 59.182,
+    "lon": 9.021,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_3",
+    "name": "Jonstjenn",
+    "lat": 59.1892,
+    "lon": 9.019,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_5",
+    "name": "Mærgjitsmyr",
+    "lat": 59.1862,
+    "lon": 9.0265,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_6",
+    "name": "Lauvskåla",
+    "lat": 59.1922,
+    "lon": 9.0355,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_7",
+    "name": "Kjerringnåla",
+    "lat": 59.1912,
+    "lon": 9.0275,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_8",
+    "name": "Diplemyr",
+    "lat": 59.1955,
+    "lon": 9.0285,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_9",
+    "name": "Svartmyra",
+    "lat": 59.1938,
+    "lon": 9.0225,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_10",
+    "name": "Kjørkåsen",
+    "lat": 59.1995,
+    "lon": 9.0295,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_11",
+    "name": "Kveven",
+    "lat": 59.2005,
+    "lon": 9.0375,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_12",
+    "name": "Lille Rupåsen",
+    "lat": 59.2038,
+    "lon": 9.0415,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_13",
+    "name": "Liljekula",
+    "lat": 59.1932,
+    "lon": 9.051,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_14",
+    "name": "Rolandskjerr",
+    "lat": 59.1885,
+    "lon": 9.0515,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_15",
+    "name": "Svelårinnane",
+    "lat": 59.1925,
+    "lon": 9.062,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_16",
+    "name": "Trentemyrfjell",
+    "lat": 59.193,
+    "lon": 9.0775,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_17",
+    "name": "Svelåa",
+    "lat": 59.188,
+    "lon": 9.0735,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_18",
+    "name": "Saumyrdalen",
+    "lat": 59.1845,
+    "lon": 9.051,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_19",
+    "name": "Saumyr",
+    "lat": 59.1795,
+    "lon": 9.065,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_20",
+    "name": "Saumyrkjerret",
+    "lat": 59.175,
+    "lon": 9.0675,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_21",
+    "name": "Valane",
+    "lat": 59.1802,
+    "lon": 9.0755,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_22",
+    "name": "Eiklitjennknuten",
+    "lat": 59.1798,
+    "lon": 9.03,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_23",
+    "name": "Eiklitjenna",
+    "lat": 59.1765,
+    "lon": 9.0305,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_24",
+    "name": "Svinkjerra",
+    "lat": 59.1752,
+    "lon": 9.0435,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_25",
+    "name": "Sveinsmyrane",
+    "lat": 59.1732,
+    "lon": 9.037,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_26",
+    "name": "Malenashei",
+    "lat": 59.1715,
+    "lon": 9.0365,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_27",
+    "name": "Spådalen",
+    "lat": 59.1755,
+    "lon": 9.0525,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_28",
+    "name": "Røydalen",
+    "lat": 59.1705,
+    "lon": 9.057,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_29",
+    "name": "Almedalen",
+    "lat": 59.168,
+    "lon": 9.0335,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_30",
+    "name": "Hestkjerrheia",
+    "lat": 59.1652,
+    "lon": 9.036,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_31",
+    "name": "Mollauheia",
+    "lat": 59.1605,
+    "lon": 9.0405,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_32",
+    "name": "Skærkefjell",
+    "lat": 59.158,
+    "lon": 9.0355,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_33",
+    "name": "Kortmyr",
+    "lat": 59.1618,
+    "lon": 9.0245,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_34",
+    "name": "Kortmyrtjenn",
+    "lat": 59.16,
+    "lon": 9.0285,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_35",
+    "name": "Nåsrundtjønna",
+    "lat": 59.1542,
+    "lon": 9.0345,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_36",
+    "name": "Hegnållane",
+    "lat": 59.152,
+    "lon": 9.028,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_37",
+    "name": "Grandalen",
+    "lat": 59.1688,
+    "lon": 9.0245,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_38",
+    "name": "Lille Huskmyrhei",
+    "lat": 59.1705,
+    "lon": 9.0195,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_39",
+    "name": "Plogmyra",
+    "lat": 59.1602,
+    "lon": 9.0525,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_40",
+    "name": "Stormyr",
+    "lat": 59.1628,
+    "lon": 9.0565,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_41",
+    "name": "Slipra",
+    "lat": 59.1575,
+    "lon": 9.0595,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_42",
+    "name": "Slipratjenn",
+    "lat": 59.1568,
+    "lon": 9.0625,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_43",
+    "name": "Refsdalsåsen",
+    "lat": 59.1542,
+    "lon": 9.063,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_44",
+    "name": "Refsdalen",
+    "lat": 59.1502,
+    "lon": 9.0595,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_45",
+    "name": "Lomtjenn",
+    "lat": 59.1525,
+    "lon": 9.0685,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_46",
+    "name": "Strandheia",
+    "lat": 59.1482,
+    "lon": 9.0635,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_47",
+    "name": "Nåsstranda",
+    "lat": 59.1462,
+    "lon": 9.0615,
+    "source": "kartbilde"
+  },
+  {
+    "id": "loc_48",
+    "name": "Nåsvannet",
+    "lat": 59.1445,
+    "lon": 9.056,
+    "source": "kartbilde"
+  }
+]

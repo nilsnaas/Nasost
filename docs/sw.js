@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nasost-pwa-v4';
+const CACHE_NAME = 'nasost-pwa-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -8,7 +8,8 @@ const ASSETS = [
   './icon.svg',
   './manifest.webmanifest',
   './data/nasost_jaktterreng.json',
-  './data/nasost_traktorveier_lidar.geojson'
+  './data/nasost_traktorveier_lidar.geojson',
+  './data/nasost_stedsnavn.json'
 ];
 
 self.addEventListener('install', (event) => {

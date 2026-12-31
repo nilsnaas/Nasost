@@ -148,3 +148,12 @@ data class TeamChatMessage(
     val sentAtMillis: Long,
     val imageBase64: String? = null,
 )
+
+@Serializable
+data class CustomPlaceName(
+    val id: String,
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val source: String = "kartbilde",
+)

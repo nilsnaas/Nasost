@@ -137,6 +137,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import no.nils.nasost.data.CustomPlaceName
 import no.nils.nasost.data.GpxParser
 import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
@@ -327,6 +328,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var ownTrackRef by remember { mutableStateOf<Polyline?>(null) }
     var gpxTracksRef by remember { mutableStateOf<List<Polyline>>(emptyList()) }
     var dogOverlaysRef by remember { mutableStateOf<List<Overlay>>(emptyList()) }
+    var placeMarkersRef by remember { mutableStateOf<List<Marker>>(emptyList()) }
 
     var showLayersSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -337,6 +339,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var showQuickActionSheet by remember { mutableStateOf(false) }
     var show3dDialog by remember { mutableStateOf(false) }
     var selectedPostForAction by remember { mutableStateOf<HuntingPost?>(null) }
+    var selectedPlaceForAction by remember { mutableStateOf<CustomPlaceName?>(null) }
+    var pendingNewPlacePoint by remember { mutableStateOf<GeoPoint?>(null) }
     var pendingPostLocation by remember { mutableStateOf<Pair<GeoPoint, String>?>(null) }
     var showOfflineDialog by remember { mutableStateOf(false) }
     var compassHeadingDeg by remember { mutableFloatStateOf(0f) }
@@ -791,7 +795,36 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         map.invalidate()
     }
 
+    // Render editable detailed local place names (from paper map & Kartverket)
+    LaunchedEffect(state.customPlaceNames, state.showCustomPlaceNames, state.movingPlaceId, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        placeMarkersRef.forEach { map.overlays.remove(it) }
+        placeMarkersRef = emptyList()
+        if (state.showCustomPlaceNames && state.customPlaceNames.isNotEmpty()) {
+            val markers = state.customPlaceNames.map { place ->
+                Marker(map).apply {
+                    position = GeoPoint(place.lat, place.lon)
+                    icon = MarkerIconFactory.createPlaceLabelIcon(
+                        context = context,
+                        name = place.name,
+                        isHighlighted = state.movingPlaceId == place.id,
+                    )
+                    title = place.name
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    setOnMarkerClickListener { _, _ ->
+                        selectedPlaceForAction = place
+                        true
+                    }
+                }
+            }
+            markers.forEach { map.overlays.add(it) }
+            placeMarkersRef = markers
+        }
+        map.invalidate()
+    }
+
     val latestCompassRotation by rememberUpdatedState(state.compassRotationEnabled)
+    val latestMovingPlaceId by rememberUpdatedState(state.movingPlaceId)
 
     // Compass heading & optional heading-up map rotation
     DisposableEffect(mapViewRef) {
@@ -881,7 +914,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     val eventsOverlay = MapEventsOverlay(
                         object : MapEventsReceiver {
                             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
-                                if (state.isMeasuring) {
+                                val movingId = latestMovingPlaceId
+                                if (movingId != null) {
+                                    viewModel.movePlaceTo(movingId, p.latitude, p.longitude)
+                                } else if (state.isMeasuring) {
                                     viewModel.addMeasurePoint(p.latitude, p.longitude)
                                 } else {
                                     viewModel.lookupPropertyAtTap(p.latitude, p.longitude)
@@ -1581,10 +1617,44 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             )
         }
 
+        if (state.movingPlaceId != null) {
+            val movingName = state.customPlaceNames.firstOrNull { it.id == state.movingPlaceId }?.name ?: "stedsnavn"
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xFFF97316),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 64.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Trykk på kartet for å flytte «$movingName»",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Avbryt",
+                        color = Color(0xFF431407),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.clickable { viewModel.cancelMovingPlace() },
+                    )
+                }
+            }
+        }
+
         if (show3dDialog) {
             BackHandler { show3dDialog = false }
             Terrain3dOverlay(
                 posts = state.huntingPosts,
+                placeNames = if (state.showCustomPlaceNames) state.customPlaceNames else emptyList(),
                 gpsLat = state.currentGpsLat,
                 gpsLon = state.currentGpsLon,
                 onDismiss = { show3dDialog = false },
@@ -1611,6 +1681,13 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleOwnTrack = viewModel::setShowOwnTrack,
                 onClearOwnTrack = viewModel::clearOwnTrack,
                 onTogglePostLabels = viewModel::setShowPostLabels,
+                onToggleCustomPlaceNames = viewModel::setShowCustomPlaceNames,
+                onAddCustomPlaceAtCenter = {
+                    showLayersSheet = false
+                    mapViewRef?.mapCenter?.let { c ->
+                        pendingNewPlacePoint = GeoPoint(c.latitude, c.longitude)
+                    }
+                },
                 onCenterOnTerrain = {
                     viewModel.setFollowGps(false)
                     mapViewRef?.controller?.animateTo(state.terrainCenter.toGeoPoint(), 14.0, 600L)
@@ -1850,6 +1927,95 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         )
     }
 
+    selectedPlaceForAction?.let { place ->
+        var editedName by remember(place.id) { mutableStateOf(place.name) }
+        AlertDialog(
+            onDismissRequest = { selectedPlaceForAction = null },
+            title = { Text("Stedsnavn: ${place.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        label = { Text("Navn") },
+                        singleLine = true,
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.5f, %.5f (%s)", place.lat, place.lon, place.source),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.startMovingPlace(place.id)
+                            selectedPlaceForAction = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Flytt på kart")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.renamePlace(place.id, editedName)
+                        selectedPlaceForAction = null
+                    },
+                ) {
+                    Text("Lagre navn")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteCustomPlace(place.id)
+                            selectedPlaceForAction = null
+                        },
+                    ) {
+                        Text("Slett", color = Color(0xFFB91C1C))
+                    }
+                    TextButton(onClick = { selectedPlaceForAction = null }) {
+                        Text("Lukk")
+                    }
+                }
+            },
+        )
+    }
+
+    pendingNewPlacePoint?.let { pt ->
+        var newName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingNewPlacePoint = null },
+            title = { Text("Nytt stedsnavn i kartsenter") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Stedsnavn") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addCustomPlace(newName, pt.latitude, pt.longitude)
+                        pendingNewPlacePoint = null
+                    },
+                    enabled = newName.isNotBlank(),
+                ) {
+                    Text("Lagre")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingNewPlacePoint = null }) {
+                    Text("Avbryt")
+                }
+            },
+        )
+    }
+
     if (showOfflineDialog) {
         OfflineDownloadDialog(
             mapView = mapViewRef,
@@ -1861,6 +2027,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
 @Composable
 private fun Terrain3dOverlay(
     posts: List<HuntingPost>,
+    placeNames: List<CustomPlaceName>,
     gpsLat: Double?,
     gpsLon: Double?,
     onDismiss: () -> Unit,
@@ -1876,6 +2043,21 @@ private fun Terrain3dOverlay(
                         put("propertyLabel", p.propertyLabel)
                         put("lat", p.lat)
                         put("lon", p.lon)
+                    },
+                )
+            }
+        }.toString()
+    }
+    val placesJson = remember(placeNames) {
+        JSONArray().apply {
+            placeNames.forEach { pl ->
+                put(
+                    JSONObject().apply {
+                        put("id", pl.id)
+                        put("name", pl.name)
+                        put("lat", pl.lat)
+                        put("lon", pl.lon)
+                        put("source", pl.source)
                     },
                 )
             }
@@ -1946,6 +2128,16 @@ private fun Terrain3dOverlay(
                                     "OK",
                                     corsHeaders,
                                     ByteArrayInputStream(postsJson.toByteArray()),
+                                )
+                            }
+                            if (path == "3d/places.json" || path == "places.json") {
+                                return WebResourceResponse(
+                                    "application/json",
+                                    "utf-8",
+                                    200,
+                                    "OK",
+                                    corsHeaders,
+                                    ByteArrayInputStream(placesJson.toByteArray()),
                                 )
                             }
                             if (path == "3d/gps.json" || path == "gps.json") {
@@ -3298,6 +3490,8 @@ private fun LayersSheetContent(
     onToggleOwnTrack: (Boolean) -> Unit,
     onClearOwnTrack: () -> Unit,
     onTogglePostLabels: (Boolean) -> Unit,
+    onToggleCustomPlaceNames: (Boolean) -> Unit,
+    onAddCustomPlaceAtCenter: () -> Unit,
     onCenterOnTerrain: () -> Unit,
 ) {
     Column(
@@ -3351,6 +3545,13 @@ private fun LayersSheetContent(
         LayerToggleRow("Avstandsringer (75–400 m)", state.showDistanceRings, onToggleDistanceRings)
         LayerToggleRow("Vis mitt spor", state.showOwnTrack, onToggleOwnTrack)
         LayerToggleRow("Vis navn på poster & jegere", state.showPostLabels, onTogglePostLabels)
+        LayerToggleRow("Detaljerte stedsnavn (${state.customPlaceNames.size})", state.showCustomPlaceNames, onToggleCustomPlaceNames)
+        OutlinedButton(
+            onClick = onAddCustomPlaceAtCenter,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Legg til nytt stedsnavn i kartsenter")
+        }
         if (state.ownTrack.isNotEmpty() || state.currentAltitudeMeters != null) {
             val km = String.format(Locale.US, "%.2f km", state.ownTrackDistanceMeters / 1000.0)
             val alt = state.currentAltitudeMeters?.let { "$it moh" } ?: "-- moh"

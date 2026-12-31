@@ -333,26 +333,33 @@
         });
 
         let labelFeatures = [];
+        // 1. Load custom/georeferenced place names (Android ./places.json or Web localStorage/data)
         try {
-          const snRes = await fetch('https://api.kartverket.no/stedsnavn/v1/punkt?nord=59.17&ost=9.05&radius=5000&koordsys=4326&treffPerSide=75');
-          if (snRes.ok) {
-            const snData = await snRes.json();
-            const seen = new Set(baseFeatures.map(f => f.title.toLowerCase()));
-            (snData.navn || []).forEach((item) => {
-              const name = item.stedsnavn?.[0]?.['skrivemåte'];
-              const pt = item.representasjonspunkt;
-              const lon = pt?.['øst'];
-              const lat = pt?.nord;
-              if (name && lat && lon && !seen.has(name.toLowerCase())) {
-                seen.add(name.toLowerCase());
-                labelFeatures.push({
-                  type: 'Feature',
-                  geometry: { type: 'Point', coordinates: [lon, lat] },
-                  properties: { title: name, prio: 2 }
-                });
-              }
-            });
+          let customPlaces = null;
+          try {
+            const pRes = await fetch('./places.json');
+            if (pRes.ok) customPlaces = await pRes.json();
+          } catch (_) {}
+          if (!customPlaces || !customPlaces.length) {
+            const lsRaw = localStorage.getItem('nasost_places_v1');
+            if (lsRaw) {
+              customPlaces = JSON.parse(lsRaw);
+            } else {
+              const dRes = await fetch('./data/nasost_stedsnavn.json');
+              if (dRes.ok) customPlaces = await dRes.json();
+            }
           }
+          const seen = new Set(baseFeatures.map(f => f.title.toLowerCase()));
+          (customPlaces || []).forEach((pl) => {
+            if (pl.name && pl.lat && pl.lon && !seen.has(pl.name.toLowerCase())) {
+              seen.add(pl.name.toLowerCase());
+              labelFeatures.push({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [pl.lon, pl.lat] },
+                properties: { title: pl.name, prio: pl.source === 'kartbilde' ? 1 : 2 }
+              });
+            }
+          });
         } catch (_) {}
 
         map.addSource('local-labels', {

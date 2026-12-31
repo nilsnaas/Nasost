@@ -4,6 +4,7 @@
   }
 
   const STORAGE_POSTS = 'nasost_posts_v1';
+  const STORAGE_PLACES = 'nasost_places_v1';
   const STORAGE_TEAM = 'nasost_team_v1';
   const STORAGE_CHATS = 'nasost_chats_v1';
 
@@ -16,6 +17,7 @@
     showBoundaries: true,
     showPlaceNamesOnFlyfoto: true,
     showContoursOnFlyfoto: true,
+    showCustomPlaces: true,
     showScentCone: true,
     showDistanceRings: false,
     showOwnTrack: true,
@@ -41,6 +43,7 @@
     lastSeenChatMs: Date.now(),
     chatBaselineInit: false,
     terrainFeatures: [],
+    places: [],
   };
 
   // Map setup centered on Drangedal NåsØst
@@ -89,6 +92,45 @@
   const gpsLayer = L.layerGroup().addTo(map);
   const ownTrackLayer = L.layerGroup().addTo(map);
   const measureLayer = L.layerGroup().addTo(map);
+  const placesLayer = L.layerGroup().addTo(map);
+
+  function savePlaces() {
+    localStorage.setItem(STORAGE_PLACES, JSON.stringify(state.places));
+  }
+
+  function renderPlaces() {
+    placesLayer.clearLayers();
+    if (!state.showCustomPlaces) return;
+    state.places.forEach((pl) => {
+      const icon = L.divIcon({
+        className: 'custom-place-label',
+        html: `<div style="color:#142018;font-size:11px;font-weight:700;text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;white-space:nowrap;">${pl.name}</div>`,
+        iconSize: [0, 0]
+      });
+      const m = L.marker([pl.lat, pl.lon], { icon, draggable: true }).addTo(placesLayer);
+      m.on('dragend', () => {
+        const ll = m.getLatLng();
+        pl.lat = Number(ll.lat.toFixed(6));
+        pl.lon = Number(ll.lng.toFixed(6));
+        savePlaces();
+      });
+      m.bindPopup(`<strong>${pl.name}</strong><br><small>Dra etiketten på kartet for å flytte</small>`);
+    });
+  }
+
+  (async function loadPlaces() {
+    const lsRaw = localStorage.getItem(STORAGE_PLACES);
+    if (lsRaw) {
+      try { state.places = JSON.parse(lsRaw); } catch (_) {}
+    }
+    if (!state.places.length) {
+      try {
+        const res = await fetch('./data/nasost_stedsnavn.json');
+        if (res.ok) state.places = await res.json();
+      } catch (_) {}
+    }
+    renderPlaces();
+  })();
 
   function syncMapLayers() {
     if (activeBase) map.removeLayer(activeBase);
@@ -546,6 +588,7 @@
       <label class="row-toggle"><span>Marker 7/5, 7/33, 7/34 (Nils)</span><input type="checkbox" id="t-nils" ${state.showNilsTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Marker 7/6 (Gunnar)</span><input type="checkbox" id="t-gunnar" ${state.showGunnarTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>LiDAR-traktorveier (offline)</span><input type="checkbox" id="t-lidar" ${state.showLidarTrails ? 'checked' : ''}></label>
+      <label class="row-toggle"><span>Detaljerte stedsnavn (dra for å flytte)</span><input type="checkbox" id="t-places" ${state.showCustomPlaces ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Skogsbilveier og traktorveier</span><input type="checkbox" id="t-roads" ${state.showForestRoads ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Eiendomsgrenser (Matrikkel)</span><input type="checkbox" id="t-bounds" ${state.showBoundaries ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Vitringskjegle (vind/lukt)</span><input type="checkbox" id="t-scent" ${state.showScentCone ? 'checked' : ''}></label>
@@ -564,6 +607,7 @@
       b.querySelector('#t-nils').onchange = (e) => { state.showNilsTerrain = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-gunnar').onchange = (e) => { state.showGunnarTerrain = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-lidar').onchange = (e) => { state.showLidarTrails = e.target.checked; syncMapLayers(); };
+      b.querySelector('#t-places').onchange = (e) => { state.showCustomPlaces = e.target.checked; renderPlaces(); };
       b.querySelector('#t-roads').onchange = (e) => { state.showForestRoads = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-bounds').onchange = (e) => { state.showBoundaries = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-scent').onchange = (e) => { state.showScentCone = e.target.checked; renderGpsOverlays(); };

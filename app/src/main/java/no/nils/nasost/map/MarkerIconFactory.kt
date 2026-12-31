@@ -251,4 +251,37 @@ object MarkerIconFactory {
         }
         return BitmapDrawable(context.resources, bitmap)
     }
+
+    fun createPlaceLabelIcon(
+        context: Context,
+        name: String,
+        isHighlighted: Boolean = false,
+    ): BitmapDrawable {
+        val density = context.resources.displayMetrics.density
+        val clean = name.trim().take(24)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isHighlighted) Color.rgb(250, 204, 21) else Color.rgb(20, 32, 24)
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isHighlighted) Color.rgb(16, 24, 18) else Color.argb(235, 255, 255, 255)
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f * density
+            strokeJoin = Paint.Join.ROUND
+        }
+        val width = (textPaint.measureText(clean) + 10f * density).toInt().coerceAtLeast(24)
+        val height = (18f * density).toInt()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = width / 2f
+        val cy = height / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(clean, cx, cy, haloPaint)
+        canvas.drawText(clean, cx, cy, textPaint)
+        return BitmapDrawable(context.resources, bitmap)
+    }
 }

@@ -1292,6 +1292,40 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.End,
         ) {
+            if (state.showLiveData && (state.teamSyncEnabled || state.unreadChatCount > 0)) {
+                Box {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            viewModel.markChatsRead()
+                            viewModel.refreshTeamNow()
+                            showTeamSheet = true
+                        },
+                        shape = CircleShape,
+                        containerColor = darkFabColor,
+                        contentColor = Color.White,
+                    ) {
+                        Icon(Icons.Default.Email, contentDescription = "Lag-meldinger")
+                    }
+                    if (state.unreadChatCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(19.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFDC2626)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = state.unreadChatCount.coerceAtMost(99).toString(),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
             SmallFloatingActionButton(
                 onClick = { show3dDialog = true },
                 shape = CircleShape,
@@ -1446,26 +1480,66 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
         } else {
             // Cockpit mode: compact map overlays on top half
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = hudBgColor,
-                border = BorderStroke(1.dp, hudBorderColor),
-                shadowElevation = 6.dp,
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(start = 12.dp, top = 8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .clickable { showSearchSheet = true },
+                    .padding(start = 12.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "NÅSØST • JAKTKART",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = hudBgColor,
+                    border = BorderStroke(1.dp, hudBorderColor),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { showSearchSheet = true },
+                ) {
+                    Text(
+                        text = "NÅSØST • JAKTKART",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+                if (state.showLiveData && (state.teamSyncEnabled || state.unreadChatCount > 0)) {
+                    Box {
+                        SmallFloatingActionButton(
+                            onClick = {
+                                viewModel.markChatsRead()
+                                viewModel.refreshTeamNow()
+                                showTeamSheet = true
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.size(36.dp),
+                            containerColor = hudBgColor,
+                            contentColor = Color.White,
+                        ) {
+                            Icon(Icons.Default.Email, contentDescription = "Lag-meldinger", modifier = Modifier.size(18.dp))
+                        }
+                        if (state.unreadChatCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(17.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFDC2626)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = state.unreadChatCount.coerceAtMost(99).toString(),
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Column(

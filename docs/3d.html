@@ -184,8 +184,8 @@
       <button id="btn-gray" class="chip" type="button">Gråtone</button>
       <button id="btn-dem" class="chip" type="button">Mapterhorn</button>
       <button id="btn-names" class="chip active" type="button">Stedsnavn</button>
-      <button id="btn-highlight" class="chip active" type="button">Terreng: Dempet</button>
-      <button id="btn-trails" class="chip active" type="button">Traktorveier</button>
+      <button id="btn-highlight" class="chip" type="button">Terreng: Av</button>
+      <button id="btn-trails" class="chip" type="button">Traktorveier</button>
       <button id="btn-pitch" class="chip orange" type="button">Tilt 62°</button>
     </div>
   </div>
@@ -196,8 +196,8 @@
     let currentBase = 'flyfoto';
     let useLidarDem = false;
     let showNames = true;
-    let terrainMode = 0; // 0 = Dempet, 1 = Kun grense, 2 = Av
-    let showTrails = true;
+    let terrainMode = 2; // 0 = Dempet, 1 = Kun grense, 2 = Av
+    let showTrails = false;
     let isTilted = true;
     let gpsMarker = null;
 
@@ -277,6 +277,7 @@
           type: 'fill',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
+          layout: { visibility: 'none' },
           paint: { 'fill-color': '#4ADE80', 'fill-opacity': 0.14 }
         });
         map.addLayer({
@@ -292,6 +293,7 @@
           type: 'line',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
+          layout: { visibility: 'none' },
           paint: { 'line-color': '#4ADE80', 'line-width': 2.2 }
         });
 
@@ -300,6 +302,7 @@
           type: 'fill',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
+          layout: { visibility: 'none' },
           paint: { 'fill-color': '#FACC15', 'fill-opacity': 0.14 }
         });
         map.addLayer({
@@ -315,6 +318,7 @@
           type: 'line',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
+          layout: { visibility: 'none' },
           paint: { 'line-color': '#FBBF24', 'line-width': 2.2 }
         });
 
@@ -400,6 +404,7 @@
           id: 'lidar-trails-line',
           type: 'line',
           source: 'lidar-trails',
+          layout: { visibility: 'none' },
           paint: {
             'line-color': '#FACC15',
             'line-width': ['case', ['==', ['get', 'konfidens'], 'høy'], 3, 2],

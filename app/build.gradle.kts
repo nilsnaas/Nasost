@@ -19,8 +19,8 @@ android {
     applicationId = "no.nils.nasost"
     minSdk = 26
     targetSdk = 36
-    versionCode = 44
-    versionName = "3.23"
+    versionCode = 45
+    versionName = "3.24"
   }
 
   signingConfigs {

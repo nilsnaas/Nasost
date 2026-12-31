@@ -49,6 +49,10 @@
   // Map setup centered on Drangedal NåsØst
   const map = L.map('map', { zoomControl: false }).setView([59.155, 9.055], 14);
   L.control.scale({ metric: true, imperial: false, position: 'topleft' }).addTo(map);
+  map.on('dragstart zoomstart', () => {
+    state.followGps = false;
+    document.getElementById('gps-btn')?.classList.remove('primary');
+  });
 
   const baseLayers = {
     topo: L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png', {
@@ -574,6 +578,7 @@
   // Buttons
   document.getElementById('gps-btn').onclick = () => {
     state.followGps = true;
+    document.getElementById('gps-btn')?.classList.add('primary');
     if (state.gps) map.setView([state.gps.lat, state.gps.lon], 15);
   };
 

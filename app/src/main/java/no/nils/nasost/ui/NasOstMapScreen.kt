@@ -1833,6 +1833,20 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                         pendingPostLocation = GeoPoint(center.latitude, center.longitude) to propLabel
                     }
                 },
+                onNewPlaceAtGps = {
+                    showQuickActionSheet = false
+                    val lat = state.currentGpsLat ?: mapViewRef?.mapCenter?.latitude
+                    val lon = state.currentGpsLon ?: mapViewRef?.mapCenter?.longitude
+                    if (lat != null && lon != null) {
+                        pendingNewPlacePoint = GeoPoint(lat, lon)
+                    }
+                },
+                onNewPlaceAtCenter = {
+                    showQuickActionSheet = false
+                    mapViewRef?.mapCenter?.let { c ->
+                        pendingNewPlacePoint = GeoPoint(c.latitude, c.longitude)
+                    }
+                },
                 onQuickShotHelp = {
                     showQuickActionSheet = false
                     viewModel.sendQuickAlert("SKUTT / HJELP")
@@ -1910,6 +1924,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             point = point,
             defaultPropertyLabel = propLabel,
             onDismiss = { pendingPostLocation = null },
+            onSaveAsPlace = { placeName ->
+                viewModel.addCustomPlace(placeName, point.latitude, point.longitude)
+                pendingPostLocation = null
+            },
             onSave = { name, note, category, flightDeg, sectorDeg, radiusM ->
                 viewModel.addHuntingPost(
                     name = name,
@@ -2966,6 +2984,8 @@ private fun HudScaleBar(
 private fun QuickActionSheetContent(
     onNewPostHere: () -> Unit,
     onNewPostAtMapCenter: () -> Unit,
+    onNewPlaceAtGps: () -> Unit = {},
+    onNewPlaceAtCenter: () -> Unit = {},
     onQuickShotHelp: () -> Unit,
     onQuickTracking: () -> Unit,
     alertPostCount: Int = 0,
@@ -2994,6 +3014,23 @@ private fun QuickActionSheetContent(
             Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Lagre post i kartsenter")
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onNewPlaceAtGps,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("+ Stedsnavn (GPS)", fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = onNewPlaceAtCenter,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("+ Stedsnavn (kart)", fontSize = 12.sp)
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -4187,6 +4224,7 @@ private fun NewPostDialog(
     point: GeoPoint,
     defaultPropertyLabel: String,
     onDismiss: () -> Unit,
+    onSaveAsPlace: ((String) -> Unit)? = null,
     onSave: (
         name: String,
         note: String,
@@ -4292,6 +4330,15 @@ private fun NewPostDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (onSaveAsPlace != null) {
+                    OutlinedButton(
+                        onClick = { onSaveAsPlace(name.trim()) },
+                        enabled = name.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Lagre som stedsnavn på kartet")
+                    }
+                }
             }
         },
         confirmButton = {

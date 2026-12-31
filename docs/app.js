@@ -847,16 +847,34 @@
         <option>Rovdyr / ulv</option>
         <option>Sikkerhetssone</option>
         <option>Parkering</option>
+        <option value="__PLACENAME__">Stedsnavn (til kartet)</option>
       </select>
-      <input id="p-name" class="input" placeholder="Navn (f.eks. Post 4)">
+      <input id="p-name" class="input" placeholder="Navn (f.eks. Post 4 eller myrnavn)">
       <input id="p-note" class="input" placeholder="Notat (valgfritt)">
       <button id="p-save" class="btn">Lagre</button>
     `, (b) => {
       b.querySelector('#p-save').onclick = () => {
+        const cat = b.querySelector('#p-cat').value;
+        const nameVal = b.querySelector('#p-name').value.trim();
+        if (cat === '__PLACENAME__') {
+          if (!nameVal) { alert('Skriv inn stedsnavn'); return; }
+          state.places.unshift({
+            id: 'usr_' + Date.now(),
+            name: nameVal,
+            lat: Number(lat.toFixed(6)),
+            lon: Number(lon.toFixed(6)),
+            source: 'egendefinert'
+          });
+          state.showCustomPlaces = true;
+          savePlaces();
+          renderPlaces();
+          closeSheet();
+          return;
+        }
         state.posts.unshift({
           id: Date.now().toString(),
-          category: b.querySelector('#p-cat').value,
-          name: b.querySelector('#p-name').value.trim() || b.querySelector('#p-cat').value,
+          category: cat,
+          name: nameVal || cat,
           note: b.querySelector('#p-note').value.trim(),
           lat, lon
         });

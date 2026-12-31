@@ -183,7 +183,7 @@
       <button id="btn-gray" class="chip" type="button">Gråtone</button>
       <button id="btn-dem" class="chip" type="button">Mapterhorn</button>
       <button id="btn-names" class="chip active" type="button">Stedsnavn</button>
-      <button id="btn-highlight" class="chip active" type="button">Uthev terreng</button>
+      <button id="btn-highlight" class="chip active" type="button">Terreng</button>
       <button id="btn-trails" class="chip active" type="button">Traktorveier</button>
       <button id="btn-pitch" class="chip orange" type="button">Tilt 62°</button>
     </div>
@@ -475,14 +475,19 @@
 
     document.getElementById('btn-highlight').addEventListener('click', () => {
       highlightTerrain = !highlightTerrain;
-      if (map.getLayer('terrain-nils-fill')) {
-        map.setPaintProperty('terrain-nils-fill', 'fill-opacity', highlightTerrain ? 0.42 : 0.10);
-        map.setPaintProperty('terrain-nils-line', 'line-width', highlightTerrain ? 3.5 : 2);
-        map.setLayoutProperty('terrain-nils-glow', 'visibility', highlightTerrain ? 'visible' : 'none');
-        map.setPaintProperty('terrain-gunnar-fill', 'fill-opacity', highlightTerrain ? 0.42 : 0.10);
-        map.setPaintProperty('terrain-gunnar-line', 'line-width', highlightTerrain ? 3.5 : 2);
-        map.setLayoutProperty('terrain-gunnar-glow', 'visibility', highlightTerrain ? 'visible' : 'none');
-      }
+      const vis = highlightTerrain ? 'visible' : 'none';
+      [
+        'terrain-nils-fill',
+        'terrain-nils-glow',
+        'terrain-nils-line',
+        'terrain-gunnar-fill',
+        'terrain-gunnar-glow',
+        'terrain-gunnar-line'
+      ].forEach((id) => {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, 'visibility', vis);
+        }
+      });
       document.getElementById('btn-highlight').classList.toggle('active', highlightTerrain);
     });
 

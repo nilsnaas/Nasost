@@ -173,6 +173,8 @@
       <button id="btn-topo" class="chip" type="button">Topo</button>
       <button id="btn-gray" class="chip" type="button">Gråtone</button>
       <button id="btn-dem" class="chip" type="button">Mapterhorn</button>
+      <button id="btn-names" class="chip active" type="button">Stedsnavn</button>
+      <button id="btn-highlight" class="chip active" type="button">Uthev terreng</button>
       <button id="btn-trails" class="chip active" type="button">Traktorveier</button>
       <button id="btn-pitch" class="chip orange" type="button">Tilt 62°</button>
     </div>
@@ -183,6 +185,8 @@
     const NASOST_CENTER = [9.055, 59.165];
     let currentBase = 'flyfoto';
     let useLidarDem = false;
+    let showNames = true;
+    let highlightTerrain = true;
     let showTrails = true;
     let isTilted = true;
     let gpsMarker = null;
@@ -216,6 +220,11 @@
             tileSize: 256,
             attribution: '© Kartverket'
           },
+          'stedsnavn-wms': {
+            type: 'raster',
+            tiles: ['https://wms.geonorge.no/skwms1/wms.stedsnavnenkel?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=stedsnavn&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
+            tileSize: 256
+          },
           'terrain-dem': {
             type: 'raster-dem',
             url: 'https://tiles.mapterhorn.com/tilejson.json',
@@ -234,7 +243,8 @@
         layers: [
           { id: 'layer-flyfoto', type: 'raster', source: 'esri-flyfoto', layout: { visibility: 'visible' } },
           { id: 'layer-topo', type: 'raster', source: 'kartverket-topo', layout: { visibility: 'none' } },
-          { id: 'layer-gray', type: 'raster', source: 'kartverket-gray', layout: { visibility: 'none' } }
+          { id: 'layer-gray', type: 'raster', source: 'kartverket-gray', layout: { visibility: 'none' } },
+          { id: 'layer-stedsnavn', type: 'raster', source: 'stedsnavn-wms', layout: { visibility: 'visible' } }
         ]
       }
     });
@@ -262,14 +272,21 @@
           type: 'fill',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'fill-color': '#22C55E', 'fill-opacity': 0.22 }
+          paint: { 'fill-color': '#22C55E', 'fill-opacity': 0.34 }
+        });
+        map.addLayer({
+          id: 'terrain-nils-glow',
+          type: 'line',
+          source: 'nasost-terrain',
+          filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
+          paint: { 'line-color': '#86EFAC', 'line-width': 8, 'line-blur': 5, 'line-opacity': 0.65 }
         });
         map.addLayer({
           id: 'terrain-nils-line',
           type: 'line',
           source: 'nasost-terrain',
           filter: ['!=', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'line-color': '#4ADE80', 'line-width': 3 }
+          paint: { 'line-color': '#4ADE80', 'line-width': 4 }
         });
 
         map.addLayer({
@@ -277,14 +294,21 @@
           type: 'fill',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'fill-color': '#F59E0B', 'fill-opacity': 0.22 }
+          paint: { 'fill-color': '#F59E0B', 'fill-opacity': 0.34 }
+        });
+        map.addLayer({
+          id: 'terrain-gunnar-glow',
+          type: 'line',
+          source: 'nasost-terrain',
+          filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
+          paint: { 'line-color': '#FDE68A', 'line-width': 8, 'line-blur': 5, 'line-opacity': 0.65 }
         });
         map.addLayer({
           id: 'terrain-gunnar-line',
           type: 'line',
           source: 'nasost-terrain',
           filter: ['==', ['get', 'matrikkelnummertekst'], '7/6'],
-          paint: { 'line-color': '#FBBF24', 'line-width': 3 }
+          paint: { 'line-color': '#FBBF24', 'line-width': 4 }
         });
       } catch (e) {
         console.warn('Kunne ikke laste jaktterreng:', e);
@@ -369,6 +393,25 @@
       const btn = document.getElementById('btn-dem');
       btn.textContent = useLidarDem ? '1m LiDAR' : 'Mapterhorn';
       btn.classList.toggle('active', useLidarDem);
+    });
+
+    document.getElementById('btn-names').addEventListener('click', () => {
+      showNames = !showNames;
+      map.setLayoutProperty('layer-stedsnavn', 'visibility', showNames ? 'visible' : 'none');
+      document.getElementById('btn-names').classList.toggle('active', showNames);
+    });
+
+    document.getElementById('btn-highlight').addEventListener('click', () => {
+      highlightTerrain = !highlightTerrain;
+      if (map.getLayer('terrain-nils-fill')) {
+        map.setPaintProperty('terrain-nils-fill', 'fill-opacity', highlightTerrain ? 0.34 : 0.10);
+        map.setPaintProperty('terrain-nils-line', 'line-width', highlightTerrain ? 4 : 2);
+        map.setLayoutProperty('terrain-nils-glow', 'visibility', highlightTerrain ? 'visible' : 'none');
+        map.setPaintProperty('terrain-gunnar-fill', 'fill-opacity', highlightTerrain ? 0.34 : 0.10);
+        map.setPaintProperty('terrain-gunnar-line', 'line-width', highlightTerrain ? 4 : 2);
+        map.setLayoutProperty('terrain-gunnar-glow', 'visibility', highlightTerrain ? 'visible' : 'none');
+      }
+      document.getElementById('btn-highlight').classList.toggle('active', highlightTerrain);
     });
 
     document.getElementById('btn-trails').addEventListener('click', () => {

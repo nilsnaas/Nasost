@@ -220,11 +220,6 @@
             tileSize: 256,
             attribution: '© Kartverket'
           },
-          'stedsnavn-wms': {
-            type: 'raster',
-            tiles: ['https://wms.geonorge.no/skwms1/wms.stedsnavnenkel?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=stedsnavnenkel&STYLES=&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
-            tileSize: 256
-          },
           'terrain-dem': {
             type: 'raster-dem',
             url: 'https://tiles.mapterhorn.com/tilejson.json',
@@ -243,8 +238,7 @@
         layers: [
           { id: 'layer-flyfoto', type: 'raster', source: 'esri-flyfoto', layout: { visibility: 'visible' } },
           { id: 'layer-topo', type: 'raster', source: 'kartverket-topo', layout: { visibility: 'none' } },
-          { id: 'layer-gray', type: 'raster', source: 'kartverket-gray', layout: { visibility: 'none' } },
-          { id: 'layer-stedsnavn', type: 'raster', source: 'stedsnavn-wms', layout: { visibility: 'visible' } }
+          { id: 'layer-gray', type: 'raster', source: 'kartverket-gray', layout: { visibility: 'none' } }
         ]
       }
     });
@@ -311,32 +305,58 @@
           paint: { 'line-color': '#F59E0B', 'line-width': 3.5 }
         });
 
-        // Key local place & parcel labels in 3D
-        const localLabels = {
-          type: 'FeatureCollection',
-          features: [
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.054, 59.160] }, properties: { title: 'Nås / 7/5' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.066, 59.176] }, properties: { title: '7/34' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.050, 59.152] }, properties: { title: '7/33' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.060, 59.184] }, properties: { title: '7/6 (Gunnar)' } },
-            { type: 'Feature', geometry: { type: 'Point', coordinates: [9.082, 59.155] }, properties: { title: 'Nakksjø' } }
-          ]
-        };
-        map.addSource('local-labels', { type: 'geojson', data: localLabels });
+        // Crisp upright 3D vector place names (Kartverket Stedsnavn API + local parcels)
+        const baseFeatures = [
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.054, 59.160] }, properties: { title: 'Nås • 7/5', prio: 1 } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.066, 59.176] }, properties: { title: '7/34', prio: 1 } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.050, 59.152] }, properties: { title: '7/33', prio: 1 } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.060, 59.184] }, properties: { title: '7/6 (Gunnar)', prio: 1 } },
+          { type: 'Feature', geometry: { type: 'Point', coordinates: [9.082, 59.155] }, properties: { title: 'Nakksjø', prio: 1 } }
+        ];
+        let labelFeatures = [...baseFeatures];
+        try {
+          const snRes = await fetch('https://api.kartverket.no/stedsnavn/v1/punkt?nord=59.17&ost=9.05&radius=5000&koordsys=4326&treffPerSide=75');
+          if (snRes.ok) {
+            const snData = await snRes.json();
+            const seen = new Set(baseFeatures.map(f => f.properties.title.toLowerCase()));
+            (snData.navn || []).forEach((item) => {
+              const name = item.stedsnavn?.[0]?.['skrivemåte'];
+              const pt = item.representasjonspunkt;
+              const lon = pt?.['øst'];
+              const lat = pt?.nord;
+              if (name && lat && lon && !seen.has(name.toLowerCase())) {
+                seen.add(name.toLowerCase());
+                labelFeatures.push({
+                  type: 'Feature',
+                  geometry: { type: 'Point', coordinates: [lon, lat] },
+                  properties: { title: name, prio: 2 }
+                });
+              }
+            });
+          }
+        } catch (_) {}
+
+        map.addSource('local-labels', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: labelFeatures }
+        });
         map.addLayer({
           id: 'local-labels-layer',
           type: 'symbol',
           source: 'local-labels',
           layout: {
             'text-field': ['get', 'title'],
-            'text-size': 13,
+            'text-size': ['case', ['==', ['get', 'prio'], 1], 14, 12],
             'text-anchor': 'center',
-            'text-allow-overlap': true
+            'text-padding': 8,
+            'text-allow-overlap': false,
+            'symbol-sort-key': ['get', 'prio']
           },
           paint: {
-            'text-color': '#FFFFFF',
-            'text-halo-color': '#0A190F',
-            'text-halo-width': 2
+            'text-color': ['case', ['==', ['get', 'prio'], 1], '#FEF08A', '#FFFFFF'],
+            'text-halo-color': '#08120C',
+            'text-halo-width': 2.6,
+            'text-halo-blur': 0.5
           }
         });
       } catch (e) {
@@ -426,7 +446,6 @@
 
     document.getElementById('btn-names').addEventListener('click', () => {
       showNames = !showNames;
-      map.setLayoutProperty('layer-stedsnavn', 'visibility', showNames ? 'visible' : 'none');
       if (map.getLayer('local-labels-layer')) {
         map.setLayoutProperty('local-labels-layer', 'visibility', showNames ? 'visible' : 'none');
       }

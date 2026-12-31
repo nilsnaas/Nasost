@@ -114,7 +114,7 @@
         pl.lon = Number(ll.lng.toFixed(6));
         savePlaces();
       });
-      m.bindPopup(`<strong>${pl.name}</strong><br><small>Dra etiketten på kartet for å flytte</small>`);
+      m.bindPopup(`<strong>${pl.name}</strong><br><small>Dra etiketten på kartet for å flytte</small><br><button type="button" onclick="window.__openPlacesEditor('${pl.name.replace(/'/g, "\\'")}')" style="margin-top:4px;padding:4px 8px;border:0;border-radius:6px;background:#1B3B2B;color:#fff;font-size:11px;cursor:pointer;">Rediger / slett</button>`);
     });
   }
 
@@ -589,6 +589,7 @@
       <label class="row-toggle"><span>Marker 7/6 (Gunnar)</span><input type="checkbox" id="t-gunnar" ${state.showGunnarTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>LiDAR-traktorveier (offline)</span><input type="checkbox" id="t-lidar" ${state.showLidarTrails ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Detaljerte stedsnavn (dra for å flytte)</span><input type="checkbox" id="t-places" ${state.showCustomPlaces ? 'checked' : ''}></label>
+      <button class="btn-secondary" id="btn-open-places" type="button" style="width:100%;margin-bottom:8px;">Gå gjennom, slett duplikater &amp; eksporter stedsnavn (${state.places.length})</button>
       <label class="row-toggle"><span>Skogsbilveier og traktorveier</span><input type="checkbox" id="t-roads" ${state.showForestRoads ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Eiendomsgrenser (Matrikkel)</span><input type="checkbox" id="t-bounds" ${state.showBoundaries ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Vitringskjegle (vind/lukt)</span><input type="checkbox" id="t-scent" ${state.showScentCone ? 'checked' : ''}></label>
@@ -608,6 +609,7 @@
       b.querySelector('#t-gunnar').onchange = (e) => { state.showGunnarTerrain = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-lidar').onchange = (e) => { state.showLidarTrails = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-places').onchange = (e) => { state.showCustomPlaces = e.target.checked; renderPlaces(); };
+      b.querySelector('#btn-open-places').onclick = () => openPlacesEditor();
       b.querySelector('#t-roads').onchange = (e) => { state.showForestRoads = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-bounds').onchange = (e) => { state.showBoundaries = e.target.checked; syncMapLayers(); };
       b.querySelector('#t-scent').onchange = (e) => { state.showScentCone = e.target.checked; renderGpsOverlays(); };
@@ -916,6 +918,157 @@
   };
   window.__goPost = (lat, lon) => { state.followGps = false; map.setView([lat, lon], 16); closeSheet(); };
   window.__delPost = (idx) => { state.posts.splice(idx, 1); localStorage.setItem(STORAGE_POSTS, JSON.stringify(state.posts)); renderPosts(); document.getElementById('nav-posts').click(); };
+
+  function openPlacesEditor(initialQuery = '') {
+    let filterMode = 'all'; // 'all' | 'kartbilde' | 'dups'
+    let query = initialQuery;
+
+    function getDuplicateIds() {
+      const counts = {};
+      state.places.forEach((p) => {
+        const k = (p.name || '').trim().toLowerCase();
+        counts[k] = (counts[k] || 0) + 1;
+      });
+      return new Set(Object.keys(counts).filter((k) => counts[k] > 1));
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
+
+    function renderEditor(bodyEl) {
+      const dupNames = getDuplicateIds();
+      const filtered = state.places.filter((p) => {
+        if (filterMode === 'kartbilde' && p.source !== 'kartbilde') return false;
+        if (filterMode === 'dups' && !dupNames.has((p.name || '').trim().toLowerCase())) return false;
+        if (query.trim() && !(p.name || '').toLowerCase().includes(query.trim().toLowerCase())) return false;
+        return true;
+      });
+
+      const listHtml = filtered.slice(0, 120).map((p) => `
+        <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div style="flex:1;min-width:0;">
+            <strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</strong>
+            <small>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} • ${p.source || ''}</small>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;" data-act="go" data-id="${p.id}">Gå til</button>
+            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;" data-act="ren" data-id="${p.id}">Navn</button>
+            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;color:#b91c1c;" data-act="del" data-id="${p.id}">Slett</button>
+          </div>
+        </div>
+      `).join('') || '<p>Ingen treff.</p>';
+
+      bodyEl.querySelector('#pl-count').textContent = `Viser ${Math.min(filtered.length, 120)} av ${filtered.length} (totalt ${state.places.length})`;
+      bodyEl.querySelector('#pl-list').innerHTML = listHtml;
+    }
+
+    openSheet(`Stedsnavn (${state.places.length})`, `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <button id="pl-exp-json" class="btn" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Eksporter JSON</button>
+        <button id="pl-exp-gpx" class="btn-secondary" type="button" style="flex:1;padding:7px 8px;font-size:12px;">Eksporter GPX</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+        <button id="pl-dedup" class="btn-secondary" type="button" style="flex:1;padding:6px 8px;font-size:11px;">Fjern duplikater</button>
+        <button id="pl-add" class="btn-secondary" type="button" style="flex:1;padding:6px 8px;font-size:11px;">+ Nytt i sentrum</button>
+        <button id="pl-reload" class="btn-secondary" type="button" style="flex:1;padding:6px 8px;font-size:11px;">Last 350 på nytt</button>
+      </div>
+      <input id="pl-search" class="input" placeholder="Søk stedsnavn…" value="${query.replace(/"/g, '&quot;')}" style="margin-bottom:6px;">
+      <div style="display:flex;gap:6px;margin-bottom:6px;">
+        <button id="pl-f-all" class="btn-secondary" type="button" style="flex:1;padding:5px;font-size:11px;">Alle</button>
+        <button id="pl-f-kb" class="btn-secondary" type="button" style="flex:1;padding:5px;font-size:11px;">Kartbilde</button>
+        <button id="pl-f-dup" class="btn-secondary" type="button" style="flex:1;padding:5px;font-size:11px;">Duplikater</button>
+      </div>
+      <small id="pl-count" style="display:block;margin-bottom:6px;color:#4b5563;"></small>
+      <div id="pl-list" style="display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;"></div>
+    `, (b) => {
+      renderEditor(b);
+      b.querySelector('#pl-search').oninput = (e) => { query = e.target.value; renderEditor(b); };
+      b.querySelector('#pl-f-all').onclick = () => { filterMode = 'all'; renderEditor(b); };
+      b.querySelector('#pl-f-kb').onclick = () => { filterMode = 'kartbilde'; renderEditor(b); };
+      b.querySelector('#pl-f-dup').onclick = () => { filterMode = 'dups'; renderEditor(b); };
+      b.querySelector('#pl-exp-json').onclick = () => {
+        downloadFile('nasost_stedsnavn.json', JSON.stringify(state.places, null, 2), 'application/json');
+      };
+      b.querySelector('#pl-exp-gpx').onclick = () => {
+        const wpts = state.places.map((p) =>
+          `  <wpt lat="${p.lat}" lon="${p.lon}"><name>${String(p.name).replace(/[<>&]/g, '')}</name></wpt>`
+        ).join('\n');
+        const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NasOst">\n${wpts}\n</gpx>`;
+        downloadFile('nasost_stedsnavn.gpx', gpx, 'application/gpx+xml');
+      };
+      b.querySelector('#pl-dedup').onclick = () => {
+        const seen = new Set();
+        const before = state.places.length;
+        state.places = state.places.filter((p) => {
+          const key = (p.name || '').trim().toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        savePlaces();
+        renderPlaces();
+        renderEditor(b);
+        alert(`Fjernet ${before - state.places.length} duplikater (${state.places.length} gjenstår).`);
+      };
+      b.querySelector('#pl-add').onclick = () => {
+        const name = prompt('Navn på nytt stedsnavn i kartsenter:');
+        if (!name || !name.trim()) return;
+        const c = map.getCenter();
+        state.places.unshift({
+          id: 'usr_' + Date.now(),
+          name: name.trim(),
+          lat: Number(c.lat.toFixed(6)),
+          lon: Number(c.lng.toFixed(6)),
+          source: 'egendefinert'
+        });
+        savePlaces();
+        renderPlaces();
+        renderEditor(b);
+      };
+      b.querySelector('#pl-reload').onclick = async () => {
+        const res = await fetch('./data/nasost_stedsnavn.json?t=' + Date.now());
+        if (res.ok) {
+          state.places = await res.json();
+          savePlaces();
+          renderPlaces();
+          renderEditor(b);
+        }
+      };
+      b.querySelector('#pl-list').onclick = (e) => {
+        const btn = e.target.closest('button[data-act]');
+        if (!btn) return;
+        const id = btn.dataset.id;
+        const act = btn.dataset.act;
+        const idx = state.places.findIndex((x) => x.id === id);
+        if (idx === -1) return;
+        const item = state.places[idx];
+        if (act === 'go') {
+          state.followGps = false;
+          map.setView([item.lat, item.lon], 16);
+          closeSheet();
+        } else if (act === 'ren') {
+          const nn = prompt('Endre navn:', item.name);
+          if (nn && nn.trim()) {
+            item.name = nn.trim();
+            savePlaces();
+            renderPlaces();
+            renderEditor(b);
+          }
+        } else if (act === 'del') {
+          state.places.splice(idx, 1);
+          savePlaces();
+          renderPlaces();
+          renderEditor(b);
+        }
+      };
+    });
+  }
+  window.__openPlacesEditor = (q) => openPlacesEditor(q || '');
 
   document.getElementById('search-btn').onclick = () => {
     openSheet('Søk sted', `

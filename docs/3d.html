@@ -202,6 +202,7 @@
       antialias: true,
       style: {
         version: 8,
+        glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
         sources: {
           'esri-flyfoto': {
             type: 'raster',
@@ -347,6 +348,7 @@
           source: 'local-labels',
           layout: {
             'text-field': ['get', 'title'],
+            'text-font': ['Open Sans Semibold'],
             'text-size': ['case', ['==', ['get', 'prio'], 1], 14, 12],
             'text-anchor': 'center',
             'text-padding': 8,

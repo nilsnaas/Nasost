@@ -838,7 +838,7 @@
   };
 
   function openAddPostModal(lat, lon) {
-    openSheet('Ny markør', `
+    openSheet('Lag post/Stedsnavn', `
       <select id="p-cat" class="input">
         <option>Jaktpost</option>
         <option>Skuddplass</option>

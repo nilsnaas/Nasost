@@ -3034,7 +3034,7 @@ private fun QuickActionSheetContent(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Hurtigvalg", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Lag post/Stedsnavn", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Button(
             onClick = onNewPostHere,
             modifier = Modifier.fillMaxWidth(),
@@ -4342,7 +4342,7 @@ private fun NewPostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ny markør") },
+        title = { Text("Lag post/Stedsnavn") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

@@ -149,6 +149,7 @@ data class NasOstUiState(
     val pendingOutboxCount: Int = 0,
     val gloveMode: Boolean = false,
     val screenLocked: Boolean = false,
+    val showScreenLockButton: Boolean = true,
 )
 
 class NasOstViewModel(application: Application) : AndroidViewModel(application) {
@@ -205,6 +206,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             twilightMode = prefs.getBoolean("twilight_mode", false),
             compassRotationEnabled = prefs.getBoolean("compass_rot", false),
             gloveMode = prefs.getBoolean("glove_mode", false),
+            showScreenLockButton = prefs.getBoolean("show_screen_lock_button", true),
             hunterStatus = HunterStatus.entries.firstOrNull {
                 it.name == prefs.getString("hunter_status", null)
             } ?: HunterStatus.PA_POST,
@@ -816,6 +818,16 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setScreenLocked(locked: Boolean) {
         _uiState.update { it.copy(screenLocked = locked) }
+    }
+
+    fun setShowScreenLockButton(show: Boolean) {
+        prefs.edit().putBoolean("show_screen_lock_button", show).apply()
+        _uiState.update {
+            it.copy(
+                showScreenLockButton = show,
+                screenLocked = if (show) it.screenLocked else false,
+            )
+        }
     }
 
     fun addHarvestRecord(record: HarvestRecord) {

@@ -1493,35 +1493,37 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = darkFabColor,
-                border = BorderStroke(1.dp, hudBorderColor),
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable { viewModel.setScreenLocked(true) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = if (state.gloveMode) 14.dp else 10.dp,
-                        vertical = if (state.gloveMode) 14.dp else 7.dp,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+            if (state.showScreenLockButton) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = darkFabColor,
+                    border = BorderStroke(1.dp, hudBorderColor),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { viewModel.setScreenLocked(true) },
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Skjermlås (regn)",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (state.gloveMode) 18.dp else 14.dp),
-                    )
-                    Text(
-                        text = "Skjermlås (regn)",
-                        color = Color.White,
-                        fontSize = if (state.gloveMode) 13.sp else 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = if (state.gloveMode) 14.dp else 10.dp,
+                            vertical = if (state.gloveMode) 14.dp else 7.dp,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "Skjermlås (regn)",
+                            tint = Color.White,
+                            modifier = Modifier.size(if (state.gloveMode) 18.dp else 14.dp),
+                        )
+                        Text(
+                            text = "Skjermlås (regn)",
+                            color = Color.White,
+                            fontSize = if (state.gloveMode) 13.sp else 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
 
@@ -1813,14 +1815,16 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.End,
             ) {
-                SmallFloatingActionButton(
-                    onClick = { viewModel.setScreenLocked(true) },
-                    shape = CircleShape,
-                    modifier = Modifier.size(cockpitFabSize),
-                    containerColor = hudBgColor,
-                    contentColor = Color.White,
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = "Skjermlås (regn)")
+                if (state.showScreenLockButton) {
+                    SmallFloatingActionButton(
+                        onClick = { viewModel.setScreenLocked(true) },
+                        shape = CircleShape,
+                        modifier = Modifier.size(cockpitFabSize),
+                        containerColor = hudBgColor,
+                        contentColor = Color.White,
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = "Skjermlås (regn)")
+                    }
                 }
                 SmallFloatingActionButton(
                     onClick = { show3dDialog = true },
@@ -2200,6 +2204,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleBatterySaver = viewModel::setBatterySaverOnPost,
                 onToggleTwilight = viewModel::setTwilightMode,
                 onToggleGloveMode = viewModel::setGloveMode,
+                onToggleShowScreenLockButton = viewModel::setShowScreenLockButton,
                 onResetDefaults = viewModel::resetLayoutDefaults,
             )
         }
@@ -4791,6 +4796,7 @@ private fun SettingsSheetContent(
     onToggleBatterySaver: (Boolean) -> Unit,
     onToggleTwilight: (Boolean) -> Unit,
     onToggleGloveMode: (Boolean) -> Unit,
+    onToggleShowScreenLockButton: (Boolean) -> Unit,
     onResetDefaults: () -> Unit,
 ) {
     Column(
@@ -4840,6 +4846,7 @@ private fun SettingsSheetContent(
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color(0x22FFFFFF))
         DarkLayerToggleRow("Hanskemodus (store knapper ≥ 52 dp)", state.gloveMode, onToggleGloveMode)
+        DarkLayerToggleRow("Vis skjermlås-knapp på kartet", state.showScreenLockButton, onToggleShowScreenLockButton)
         DarkLayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
         DarkLayerToggleRow("Vis posisjonslinje (Du står på…)", state.showCurrentPropertyLine, onToggleCurrentPropertyLine)
         DarkLayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)

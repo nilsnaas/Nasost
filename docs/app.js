@@ -7,8 +7,19 @@
   const STORAGE_PLACES = 'nasost_places_v1';
   const STORAGE_TEAM = 'nasost_team_v1';
   const STORAGE_CHATS = 'nasost_chats_v1';
+  const STORAGE_SETTINGS = 'nasost_settings_v1';
+  const STORAGE_VIEW = 'nasost_map_view_v1';
 
-  const state = {
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  const defaultSettings = {
     baseLayer: 'topo',
     showNilsTerrain: true,
     showGunnarTerrain: true,
@@ -26,6 +37,14 @@
     showTerrainBanner: true,
     chatNotifications: true,
     twilightMode: false,
+  };
+  let savedSettings = {};
+  try { savedSettings = JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || '{}'); } catch (_) {}
+
+  const state = {
+    ...defaultSettings,
+    ...savedSettings,
+    editPlaceNames: false,
     followGps: true,
     isMeasuring: false,
     measurePoints: [],
@@ -46,9 +65,50 @@
     places: [],
   };
 
-  // Map setup centered on Drangedal NåsØst
-  const map = L.map('map', { zoomControl: false }).setView([59.155, 9.055], 14);
+  function saveSettings() {
+    const out = {};
+    Object.keys(defaultSettings).forEach((k) => { out[k] = state[k]; });
+    try { localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(out)); } catch (_) {}
+  }
+
+  function getInitialMapView() {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (hash) {
+      const params = new URLSearchParams(hash);
+      const lat = parseFloat(params.get('lat'));
+      const lon = parseFloat(params.get('lon'));
+      const z = parseFloat(params.get('z'));
+      if (!isNaN(lat) && !isNaN(lon)) {
+        state.followGps = false;
+        return { lat, lon, zoom: !isNaN(z) ? z : 14 };
+      }
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_VIEW) || 'null');
+      if (saved && typeof saved.lat === 'number' && typeof saved.lon === 'number') {
+        return { lat: saved.lat, lon: saved.lon, zoom: typeof saved.zoom === 'number' ? saved.zoom : 14 };
+      }
+    } catch (_) {}
+    return { lat: 59.155, lon: 9.055, zoom: 14 };
+  }
+
+  // Map setup centered on Drangedal NåsØst (or preserved 2D/3D view)
+  const initialView = getInitialMapView();
+  const map = L.map('map', { zoomControl: false }).setView([initialView.lat, initialView.lon], initialView.zoom);
   L.control.scale({ metric: true, imperial: false, position: 'topleft' }).addTo(map);
+  if (!state.followGps) {
+    document.getElementById('gps-btn')?.classList.remove('primary');
+  }
+  function sync3dLink() {
+    const c = map.getCenter();
+    const z = map.getZoom();
+    const view = { lat: Number(c.lat.toFixed(6)), lon: Number(c.lng.toFixed(6)), zoom: Number(z.toFixed(2)) };
+    try { localStorage.setItem(STORAGE_VIEW, JSON.stringify(view)); } catch (_) {}
+    const btn3d = document.getElementById('btn-3d');
+    if (btn3d) btn3d.href = `3d.html#lat=${view.lat}&lon=${view.lon}&z=${view.zoom}`;
+  }
+  map.on('moveend', sync3dLink);
+  sync3dLink();
   map.on('dragstart zoomstart', () => {
     state.followGps = false;
     document.getElementById('gps-btn')?.classList.remove('primary');
@@ -106,19 +166,27 @@
     placesLayer.clearLayers();
     if (!state.showCustomPlaces) return;
     state.places.forEach((pl) => {
+      const safeName = escapeHtml(pl.name);
       const icon = L.divIcon({
         className: 'custom-place-label',
-        html: `<div style="color:#142018;font-size:11px;font-weight:700;text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;white-space:nowrap;">${pl.name}</div>`,
+        html: `<div style="color:#142018;font-size:11px;font-weight:700;text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;white-space:nowrap;">${safeName}</div>`,
         iconSize: [0, 0]
       });
-      const m = L.marker([pl.lat, pl.lon], { icon, draggable: true }).addTo(placesLayer);
+      const m = L.marker([pl.lat, pl.lon], { icon, draggable: !!state.editPlaceNames }).addTo(placesLayer);
       m.on('dragend', () => {
         const ll = m.getLatLng();
         pl.lat = Number(ll.lat.toFixed(6));
         pl.lon = Number(ll.lng.toFixed(6));
         savePlaces();
       });
-      m.bindPopup(`<strong>${pl.name}</strong><br><small>Dra etiketten på kartet for å flytte</small><br><button type="button" onclick="window.__openPlacesEditor('${pl.name.replace(/'/g, "\\'")}')" style="margin-top:4px;padding:4px 8px;border:0;border-radius:6px;background:#1B3B2B;color:#fff;font-size:11px;cursor:pointer;">Rediger / slett</button>`);
+      const hint = state.editPlaceNames
+        ? 'Dra etiketten på kartet for å flytte'
+        : 'Slå på «Rediger stedsnavn» under Kartlag for å flytte';
+      m.bindPopup(`<strong>${safeName}</strong><br><small>${hint}</small><br><button type="button" class="btn-edit-place" style="margin-top:4px;padding:4px 8px;border:0;border-radius:6px;background:#1B3B2B;color:#fff;font-size:11px;cursor:pointer;">Rediger / slett</button>`);
+      m.on('popupopen', (ev) => {
+        const btn = ev.popup.getElement()?.querySelector('.btn-edit-place');
+        if (btn) btn.onclick = () => window.__openPlacesEditor(pl.name || '');
+      });
     });
   }
 
@@ -303,6 +371,9 @@
     }
     el.classList.remove('hidden');
   }
+  document.getElementById('twilight-overlay').classList.toggle('hidden', !state.twilightMode);
+  document.getElementById('yr-btn').classList.toggle('hidden', !state.showLiveData);
+  updatePropLine();
 
   // GPS tracking
   let lastPropLookup = 0;
@@ -427,9 +498,10 @@
         L.polyline([[p.lat, p.lon], tip, lw, tip, rw], { color: '#dc2626', weight: 3.5 }).addTo(postsLayer);
       }
       const m = L.circleMarker([p.lat, p.lon], {
-        radius: 8, color: '#ffffff', weight: 2, fillColor: '#D97724', fillOpacity: 0.95
+        radius: 8, color: '#ffffff', weight: 2, fillColor: (p.category === 'Observert vilt' || p.category === 'VILT_OBSERERT') ? '#4ADE80' : '#F97316', fillOpacity: 0.95
       }).addTo(postsLayer);
-      m.bindPopup(`<b>${p.category}: ${p.name}</b><br>${p.note || ''}`);
+      const catLabel = p.category === 'VILT_OBSERERT' ? 'Observert vilt' : p.category;
+      m.bindPopup(`<b>${escapeHtml(catLabel)}: ${escapeHtml(p.name)}</b><br>${escapeHtml(p.note || '')}`);
     });
   }
   renderPosts();
@@ -501,7 +573,7 @@
             updateChatBadge();
             if (state.chatNotifications) {
               const lastMsg = incoming[incoming.length - 1];
-              showInfoCard(`<b>Melding fra ${lastMsg.sender}</b><br>${lastMsg.text}`);
+              showInfoCard(`<b>Melding fra ${escapeHtml(lastMsg.sender)}</b><br>${escapeHtml(lastMsg.text)}`);
               if ('Notification' in window && Notification.permission === 'granted') {
                 new Notification(`NåsØst – ${lastMsg.sender}`, { body: lastMsg.text });
               }
@@ -510,15 +582,28 @@
         }
       }
       teamLayer.clearLayers();
+      const formatAge = (ms) => {
+        if (!ms) return '';
+        const mins = Math.max(0, Math.round((Date.now() - ms) / 60000));
+        return mins < 1 ? 'nå' : `${mins}m`;
+      };
       state.teamMembers.forEach((m) => {
+        const age = formatAge(m.updatedAtMillis);
+        const statusPart = m.status ? ` • ${escapeHtml(m.status)}` : '';
+        const agePart = age ? ` (${age})` : '';
         L.circleMarker([m.lat, m.lon], {
           radius: 9, color: '#ffffff', weight: 2, fillColor: '#1e293b', fillOpacity: 1
-        }).bindTooltip(m.name, { permanent: true, direction: 'bottom' }).addTo(teamLayer);
+        }).bindTooltip(`${escapeHtml(m.name)}${statusPart}${agePart}`, { permanent: true, direction: 'bottom' }).addTo(teamLayer);
       });
     } catch {}
   }
   syncTeam();
-  setInterval(syncTeam, 25000);
+  setInterval(() => {
+    if (!document.hidden) syncTeam();
+  }, 25000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) syncTeam();
+  });
 
   async function renderMeasureCard(customLabel = null) {
     measureLayer.clearLayers();
@@ -694,7 +779,8 @@
       <label class="row-toggle"><span>Marker 7/5, 7/33, 7/34 (Nils)</span><input type="checkbox" id="t-nils" ${state.showNilsTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Marker 7/6 (Gunnar)</span><input type="checkbox" id="t-gunnar" ${state.showGunnarTerrain ? 'checked' : ''}></label>
       <label class="row-toggle"><span>LiDAR-traktorveier (offline)</span><input type="checkbox" id="t-lidar" ${state.showLidarTrails ? 'checked' : ''}></label>
-      <label class="row-toggle"><span>Detaljerte stedsnavn (dra for å flytte)</span><input type="checkbox" id="t-places" ${state.showCustomPlaces ? 'checked' : ''}></label>
+      <label class="row-toggle"><span>Detaljerte stedsnavn</span><input type="checkbox" id="t-places" ${state.showCustomPlaces ? 'checked' : ''}></label>
+      <label class="row-toggle"><span>Rediger stedsnavn (dra på kart)</span><input type="checkbox" id="t-edit-places" ${state.editPlaceNames ? 'checked' : ''}></label>
       <button class="btn-secondary" id="btn-open-places" type="button" style="width:100%;margin-bottom:8px;">Gå gjennom, slett duplikater &amp; eksporter stedsnavn (${state.places.length})</button>
       <label class="row-toggle"><span>Skogsbilveier og traktorveier</span><input type="checkbox" id="t-roads" ${state.showForestRoads ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Eiendomsgrenser (Matrikkel)</span><input type="checkbox" id="t-bounds" ${state.showBoundaries ? 'checked' : ''}></label>
@@ -711,20 +797,21 @@
       <label class="row-toggle"><span>Stedsnavn på flyfoto</span><input type="checkbox" id="t-sn" ${state.showPlaceNamesOnFlyfoto ? 'checked' : ''}></label>
       <label class="row-toggle"><span>Høydekoter på flyfoto</span><input type="checkbox" id="t-hk" ${state.showContoursOnFlyfoto ? 'checked' : ''}></label>
     `, (b) => {
-      b.querySelector('#t-nils').onchange = (e) => { state.showNilsTerrain = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-gunnar').onchange = (e) => { state.showGunnarTerrain = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-lidar').onchange = (e) => { state.showLidarTrails = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-places').onchange = (e) => { state.showCustomPlaces = e.target.checked; renderPlaces(); };
+      b.querySelector('#t-nils').onchange = (e) => { state.showNilsTerrain = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-gunnar').onchange = (e) => { state.showGunnarTerrain = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-lidar').onchange = (e) => { state.showLidarTrails = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-places').onchange = (e) => { state.showCustomPlaces = e.target.checked; saveSettings(); renderPlaces(); };
+      b.querySelector('#t-edit-places').onchange = (e) => { state.editPlaceNames = e.target.checked; renderPlaces(); };
       b.querySelector('#btn-open-places').onclick = () => openPlacesEditor();
-      b.querySelector('#t-roads').onchange = (e) => { state.showForestRoads = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-bounds').onchange = (e) => { state.showBoundaries = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-scent').onchange = (e) => { state.showScentCone = e.target.checked; renderGpsOverlays(); };
-      b.querySelector('#t-rings').onchange = (e) => { state.showDistanceRings = e.target.checked; renderGpsOverlays(); };
-      b.querySelector('#t-track').onchange = (e) => { state.showOwnTrack = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-sn').onchange = (e) => { state.showPlaceNamesOnFlyfoto = e.target.checked; syncMapLayers(); };
-      b.querySelector('#t-hk').onchange = (e) => { state.showContoursOnFlyfoto = e.target.checked; syncMapLayers(); };
+      b.querySelector('#t-roads').onchange = (e) => { state.showForestRoads = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-bounds').onchange = (e) => { state.showBoundaries = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-scent').onchange = (e) => { state.showScentCone = e.target.checked; saveSettings(); renderGpsOverlays(); };
+      b.querySelector('#t-rings').onchange = (e) => { state.showDistanceRings = e.target.checked; saveSettings(); renderGpsOverlays(); };
+      b.querySelector('#t-track').onchange = (e) => { state.showOwnTrack = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-sn').onchange = (e) => { state.showPlaceNamesOnFlyfoto = e.target.checked; saveSettings(); syncMapLayers(); };
+      b.querySelector('#t-hk').onchange = (e) => { state.showContoursOnFlyfoto = e.target.checked; saveSettings(); syncMapLayers(); };
       b.querySelectorAll('input[name="bm"]').forEach((r) => {
-        r.onchange = (e) => { state.baseLayer = e.target.value; syncMapLayers(); };
+        r.onchange = (e) => { state.baseLayer = e.target.value; saveSettings(); syncMapLayers(); };
       });
     });
   };
@@ -741,6 +828,7 @@
     `, (b) => {
       b.querySelector('#s-live').onchange = (e) => {
         state.showLiveData = e.target.checked;
+        saveSettings();
         document.getElementById('yr-btn').classList.toggle('hidden', !state.showLiveData);
         updatePropLine();
         syncMapLayers();
@@ -748,17 +836,20 @@
       };
       b.querySelector('#s-prop').onchange = (e) => {
         state.showPropLine = e.target.checked;
+        saveSettings();
         updatePropLine();
       };
-      b.querySelector('#s-terr').onchange = (e) => { state.showTerrainBanner = e.target.checked; updateTerrainBanner(); };
+      b.querySelector('#s-terr').onchange = (e) => { state.showTerrainBanner = e.target.checked; saveSettings(); updateTerrainBanner(); };
       b.querySelector('#s-chat').onchange = (e) => {
         state.chatNotifications = e.target.checked;
+        saveSettings();
         if (state.chatNotifications && 'Notification' in window && Notification.permission === 'default') {
           Notification.requestPermission().catch(() => {});
         }
       };
       b.querySelector('#s-twi').onchange = (e) => {
         state.twilightMode = e.target.checked;
+        saveSettings();
         document.getElementById('twilight-overlay').classList.toggle('hidden', !state.twilightMode);
       };
     });
@@ -815,11 +906,11 @@
       const imgHtml = dataUrl
         ? `<img src="${dataUrl}" onclick="window.__openLightbox(this.src)" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-top:6px;cursor:pointer;" alt="Bilde">`
         : '';
-      return `<div class="list-item"><div style="width:100%;"><strong>${c.sender}</strong><br>${c.text}${imgHtml}</div></div>`;
+      return `<div class="list-item"><div style="width:100%;"><strong>${escapeHtml(c.sender)}</strong><br>${escapeHtml(c.text)}${imgHtml}</div></div>`;
     }).join('');
     openSheet('Jaktlag – Live posisjon & chat', `
-      <input id="tm-name" class="input" placeholder="Ditt navn (f.eks. Nils)" value="${state.team.name || ''}">
-      <input id="tm-code" class="input" placeholder="Lagkode (f.eks. nasost-jakt)" value="${state.team.code || ''}">
+      <input id="tm-name" class="input" placeholder="Ditt navn (f.eks. Nils)" value="${escapeHtml(state.team.name || '')}">
+      <input id="tm-code" class="input" placeholder="Lagkode (f.eks. nasost-jakt)" value="${escapeHtml(state.team.code || '')}">
       <label class="row-toggle"><span>Koble til jaktlag</span><input type="checkbox" id="tm-en" ${state.team.enabled ? 'checked' : ''}></label>
       <select id="tm-status" class="input">
         <option value="På post" ${(state.team.status || 'På post') === 'På post' ? 'selected' : ''}>Status: På post</option>
@@ -887,10 +978,13 @@
           alert('Skriv inn en lagkode først.');
           return;
         }
+        const statusVal = b.querySelector('#tm-status')?.value || state.team.status || 'På post';
         state.team = {
+          ...state.team,
           name: nameVal || state.team.name || 'iPhone',
           code: codeVal,
           enabled: true,
+          status: statusVal,
         };
         localStorage.setItem(STORAGE_TEAM, JSON.stringify(state.team));
 
@@ -943,8 +1037,134 @@
     });
   };
 
+  const WILDLIFE_SPECIES = {
+    Elg: ['Kalv', 'Fjordyr', 'Ungdyr', 'Ku', 'Spissokse', 'Okse'],
+    Hjort: ['Kalv', 'Spissbukk', 'Ung kolle', 'Voksen kolle', 'Bukk'],
+    Rådyr: ['Kje', 'Ungdyr', 'Geit', 'Bukk'],
+  };
+
+  function openWildlifeModal(lat, lon) {
+    let species = 'Hjort';
+    let category = 'Voksen kolle';
+    let qty = 1;
+
+    openSheet('Logg sett vilt', `
+      <div style="font-size:12px;color:var(--muted);">Posisjon: ${lat.toFixed(5)}, ${lon.toFixed(5)}</div>
+      <div style="display:flex;gap:8px;" id="wl-species">
+        ${Object.keys(WILDLIFE_SPECIES).map((sp) => `<button type="button" class="chip ${sp === species ? 'active' : ''}" data-sp="${sp}" style="flex:1;">${sp}</button>`).join('')}
+      </div>
+      <div id="wl-cats" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <select id="wl-dir" class="input" style="flex:1;">
+          <option value="">Retning: Ukjent</option>
+          <option value="0">Retning: N (0°)</option>
+          <option value="45">Retning: NØ (45°)</option>
+          <option value="90">Retning: Ø (90°)</option>
+          <option value="135">Retning: SØ (135°)</option>
+          <option value="180">Retning: S (180°)</option>
+          <option value="225">Retning: SV (225°)</option>
+          <option value="270">Retning: V (270°)</option>
+          <option value="315">Retning: NV (315°)</option>
+        </select>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button id="wl-qty-minus" type="button" class="chip">-</button>
+          <span id="wl-qty-val" style="min-width:28px;text-align:center;font-weight:700;">1</span>
+          <button id="wl-qty-plus" type="button" class="chip">+</button>
+        </div>
+      </div>
+      <input id="wl-note" class="input" placeholder="Notat (valgfritt)">
+      <label class="row-toggle"><span>Del i lag-chat</span><input type="checkbox" id="wl-share" ${(state.team.enabled && state.team.code) ? 'checked' : ''}></label>
+      <button id="wl-save" class="btn" type="button">Lagre observasjon</button>
+    `, (b) => {
+      const renderCats = () => {
+        const cats = WILDLIFE_SPECIES[species] || [];
+        if (!cats.includes(category)) category = cats[0] || '';
+        b.querySelector('#wl-cats').innerHTML = cats.map((c) =>
+          `<button type="button" class="chip ${c === category ? 'active' : ''}" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`
+        ).join('');
+      };
+      renderCats();
+
+      b.querySelector('#wl-species').onclick = (e) => {
+        const btn = e.target.closest('[data-sp]');
+        if (!btn) return;
+        species = btn.dataset.sp;
+        b.querySelectorAll('#wl-species .chip').forEach((el) => el.classList.toggle('active', el.dataset.sp === species));
+        renderCats();
+      };
+      b.querySelector('#wl-cats').onclick = (e) => {
+        const btn = e.target.closest('[data-cat]');
+        if (!btn) return;
+        category = btn.dataset.cat;
+        renderCats();
+      };
+      b.querySelector('#wl-qty-minus').onclick = () => {
+        qty = Math.max(1, qty - 1);
+        b.querySelector('#wl-qty-val').textContent = String(qty);
+      };
+      b.querySelector('#wl-qty-plus').onclick = () => {
+        qty = Math.min(30, qty + 1);
+        b.querySelector('#wl-qty-val').textContent = String(qty);
+      };
+      b.querySelector('#wl-save').onclick = async () => {
+        const dirEl = b.querySelector('#wl-dir');
+        const dirDeg = dirEl.value !== '' ? Number(dirEl.value) : null;
+        const dirLabel = dirEl.value !== '' ? dirEl.options[dirEl.selectedIndex].text.replace('Retning: ', '') : '';
+        const noteText = b.querySelector('#wl-note').value.trim();
+        const fullNote = [dirLabel ? `Retning: ${dirLabel}` : '', noteText].filter(Boolean).join(' • ');
+        const title = `${qty} ${species} (${category})`;
+
+        state.posts.unshift({
+          id: Date.now().toString(),
+          category: 'Observert vilt',
+          postType: 'VILT_OBSERERT',
+          species,
+          wildlifeCategory: category,
+          quantity: qty,
+          directionDeg: dirDeg,
+          name: title,
+          note: fullNote,
+          lat,
+          lon,
+          createdAtMillis: Date.now(),
+        });
+        localStorage.setItem(STORAGE_POSTS, JSON.stringify(state.posts));
+        renderPosts();
+
+        const shareChat = b.querySelector('#wl-share').checked;
+        if (shareChat && state.team.code) {
+          const topic = 'nasost_jakt_' + state.team.code.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+          const chatText = `Sett vilt: ${title}${fullNote ? ` (${fullNote})` : ''} • ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+          const msgObj = {
+            sender: state.team.name || 'iPhone',
+            text: chatText,
+            sentAtMillis: Date.now(),
+            imageBase64: null,
+          };
+          fetch(`https://nasost-relay.nilsnaas.workers.dev/${encodeURIComponent(topic)}`, {
+            method: 'POST',
+            headers: { 'Title': 'NasOstChat' },
+            body: JSON.stringify(msgObj),
+          }).then(() => {
+            state.teamChats.push(msgObj);
+            state.lastSeenChatMs = msgObj.sentAtMillis;
+            localStorage.setItem(STORAGE_CHATS, JSON.stringify(state.teamChats.slice(-30)));
+          }).catch(() => {});
+        }
+        closeSheet();
+        showInfoCard(`<b>Logget: ${escapeHtml(title)}</b>${fullNote ? `<br><small>${escapeHtml(fullNote)}</small>` : ''}`);
+      };
+    });
+  }
+
+  document.getElementById('wildlife-btn').onclick = () => {
+    const pt = state.gps ? { lat: state.gps.lat, lon: state.gps.lon } : (() => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; })();
+    openWildlifeModal(pt.lat, pt.lon);
+  };
+
   function openAddPostModal(lat, lon) {
     openSheet('Lag post/Stedsnavn', `
+      <button id="p-open-wildlife" class="btn secondary" type="button">🦌 Logg sett vilt (Elg / Hjort / Rådyr)</button>
       <select id="p-cat" class="input">
         <option>Jaktpost</option>
         <option>Skuddplass</option>
@@ -962,6 +1182,7 @@
       const catSel = b.querySelector('#p-cat');
       const noteEl = b.querySelector('#p-note');
       const nameEl = b.querySelector('#p-name');
+      b.querySelector('#p-open-wildlife').onclick = () => openWildlifeModal(lat, lon);
       catSel.onchange = () => {
         const isPlace = catSel.value === '__PLACENAME__';
         noteEl.style.display = isPlace ? 'none' : 'block';
@@ -1008,7 +1229,7 @@
     const list = state.posts.map((p, idx) => `
       <div class="list-item">
         <div onclick="window.__goPost(${p.lat},${p.lon})" style="flex:1;cursor:pointer;">
-          <strong>${p.category}: ${p.name}</strong><br><small>${p.note || ''}</small>
+          <strong>${escapeHtml(p.category)}: ${escapeHtml(p.name)}</strong><br><small>${escapeHtml(p.note || '')}</small>
         </div>
         <button class="btn secondary" onclick="window.__delPost(${idx})">Slett</button>
       </div>
@@ -1084,13 +1305,13 @@
       const listHtml = filtered.slice(0, 120).map((p) => `
         <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <div style="flex:1;min-width:0;">
-            <strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.name}</strong>
-            <small>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} • ${p.source || ''}</small>
+            <strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</strong>
+            <small>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} • ${escapeHtml(p.source || '')}</small>
           </div>
           <div style="display:flex;gap:4px;">
-            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;" data-act="go" data-id="${p.id}">Gå til</button>
-            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;" data-act="ren" data-id="${p.id}">Navn</button>
-            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;color:#b91c1c;" data-act="del" data-id="${p.id}">Slett</button>
+            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;" data-act="go" data-id="${escapeHtml(p.id)}">Gå til</button>
+            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;" data-act="ren" data-id="${escapeHtml(p.id)}">Navn</button>
+            <button type="button" class="btn-secondary" style="padding:5px 7px;font-size:11px;color:#f87171;" data-act="del" data-id="${escapeHtml(p.id)}">Slett</button>
           </div>
         </div>
       `).join('') || '<p>Ingen treff.</p>';
@@ -1296,25 +1517,96 @@
   }
   window.__openPlacesEditor = (q) => openPlacesEditor(q || '');
 
+  function extractGeoJsonCentroid(geom) {
+    if (!geom || !geom.coordinates) return null;
+    const pts = [];
+    const collect = (arr) => {
+      if (typeof arr[0] === 'number' && typeof arr[1] === 'number') {
+        pts.push(arr);
+      } else if (Array.isArray(arr)) {
+        arr.forEach(collect);
+      }
+    };
+    collect(geom.coordinates);
+    if (!pts.length) return null;
+    let sumLon = 0, sumLat = 0;
+    pts.forEach(([lon, lat]) => { sumLon += lon; sumLat += lat; });
+    return { lat: sumLat / pts.length, lon: sumLon / pts.length };
+  }
+
   document.getElementById('search-btn').onclick = () => {
-    openSheet('Søk sted', `
+    openSheet('Søk sted, post eller gnr/bnr', `
       <div style="display:flex;gap:8px;">
-        <input id="q-in" class="input" placeholder="F.eks. Drangedal eller Nås">
+        <input id="q-in" class="input" placeholder="F.eks. 7/5, 4016 7/5, Dassen eller Nås">
         <button id="q-go" class="btn">Søk</button>
       </div>
       <div id="q-res" style="display:flex;flex-direction:column;gap:6px;"></div>
     `, (b) => {
-      b.querySelector('#q-go').onclick = async () => {
+      const runSearch = async () => {
         const q = b.querySelector('#q-in').value.trim();
         if (!q) return;
-        const r = await fetch(`https://ws.geonorge.no/stedsnavn/v1/navn?sok=${encodeURIComponent(q)}&treffPerSide=8&utkoordsys=4326`);
-        const d = await r.json();
+        const ql = q.toLowerCase();
         const resEl = b.querySelector('#q-res');
-        resEl.innerHTML = (d.navn || []).map((n) => {
-          const pt = n.representasjonspunkt;
-          const name = n.stedsnavn?.[0]?.skrivemåte || q;
-          return `<div class="list-item" style="cursor:pointer;" onclick="window.__goPost(${pt.nord},${pt.øst || pt.ost})"><strong>${name}</strong><small>${n.navneobjekttype || ''}</small></div>`;
-        }).join('') || '<p>Ingen treff.</p>';
+        resEl.innerHTML = '<p>Søker…</p>';
+
+        const results = [];
+
+        // 1. Local places
+        state.places
+          .filter((p) => (p.name || '').toLowerCase().includes(ql))
+          .slice(0, 6)
+          .forEach((p) => {
+            results.push({ title: p.name, sub: 'Lokalt stedsnavn', lat: p.lat, lon: p.lon });
+          });
+
+        // 2. Local posts
+        state.posts
+          .filter((p) => (p.name || '').toLowerCase().includes(ql) || (p.category || '').toLowerCase().includes(ql))
+          .slice(0, 6)
+          .forEach((p) => {
+            results.push({ title: `${p.category}: ${p.name}`, sub: p.note || 'Lagret post', lat: p.lat, lon: p.lon });
+          });
+
+        // 3. gnr/bnr lookup (e.g. "7/5", "4016 7/5", "4016-7/5")
+        const gnrMatch = q.match(/^(?:(\d{4})[\s-]+)?(\d+)\s*\/\s*(\d+)$/);
+        if (gnrMatch) {
+          const knr = gnrMatch[1] || '4016';
+          const gnr = gnrMatch[2];
+          const bnr = gnrMatch[3];
+          try {
+            const er = await fetch(`https://api.kartverket.no/eiendom/v1/geokoding?kommunenummer=${encodeURIComponent(knr)}&gardsnummer=${encodeURIComponent(gnr)}&bruksnummer=${encodeURIComponent(bnr)}&omrade=true`);
+            const ed = await er.json();
+            (ed.features || []).forEach((feat) => {
+              const c = extractGeoJsonCentroid(feat.geometry);
+              if (c) {
+                const props = feat.properties || {};
+                const label = `${props.kommunenavn || knr} gnr ${gnr}/${bnr}`.trim();
+                results.push({ title: label, sub: props.matrikkelnummertekst || 'Eiendom (Matrikkel)', lat: c.lat, lon: c.lon });
+              }
+            });
+          } catch {}
+        }
+
+        // 4. Kartverket Stedsnavn API
+        try {
+          const r = await fetch(`https://ws.geonorge.no/stedsnavn/v1/navn?sok=${encodeURIComponent(q)}&treffPerSide=8&utkoordsys=4326`);
+          const d = await r.json();
+          (d.navn || []).forEach((n) => {
+            const pt = n.representasjonspunkt;
+            if (!pt) return;
+            const name = n.stedsnavn?.[0]?.skrivemåte || q;
+            results.push({ title: name, sub: n.navneobjekttype || 'Stedsnavn', lat: pt.nord, lon: pt.øst || pt.ost });
+          });
+        } catch {}
+
+        resEl.innerHTML = results.map((item) =>
+          `<div class="list-item" style="cursor:pointer;" onclick="window.__goPost(${Number(item.lat)},${Number(item.lon)})"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.sub)}</small></div>`
+        ).join('') || '<p>Ingen treff.</p>';
+      };
+
+      b.querySelector('#q-go').onclick = runSearch;
+      b.querySelector('#q-in').onkeydown = (e) => {
+        if (e.key === 'Enter') runSearch();
       };
     });
   };

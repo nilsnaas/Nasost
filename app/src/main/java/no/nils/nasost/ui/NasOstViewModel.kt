@@ -14,18 +14,21 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import no.nils.nasost.data.CustomPlaceName
 import no.nils.nasost.data.DogLocation
 import no.nils.nasost.data.ElevationProfile
 import no.nils.nasost.data.GpxTrack
+import no.nils.nasost.data.HarvestRecord
 import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
 import no.nils.nasost.data.HuntingRepository
@@ -34,6 +37,7 @@ import no.nils.nasost.data.KartverketApi
 import no.nils.nasost.data.LatLon
 import no.nils.nasost.data.LidarTrail
 import no.nils.nasost.data.LidarTrailsLoader
+import no.nils.nasost.data.OutboxMessage
 import no.nils.nasost.data.PostCategory
 import no.nils.nasost.data.PropertyInfo
 import no.nils.nasost.data.SearchResult
@@ -41,6 +45,7 @@ import no.nils.nasost.data.SunInfo
 import no.nils.nasost.data.TeamChatMessage
 import no.nils.nasost.data.TeamLocationSync
 import no.nils.nasost.data.TeamMemberLocation
+import no.nils.nasost.data.TeamQuota
 import no.nils.nasost.data.TerrainPolygon
 import no.nils.nasost.data.TerrainStatus
 import no.nils.nasost.data.TraccarDogApi
@@ -49,6 +54,7 @@ import no.nils.nasost.data.WindInfo
 import no.nils.nasost.map.KartverketBaseLayer
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 enum class HudLayout(val key: String, val label: String, val description: String) {
     HUD_FULLSCREEN("hud", "Mørkegrønn HUD (Fullskjerm)", "Fullskjerm kart med svevende topp- og bunnlinje"),
@@ -133,6 +139,16 @@ data class NasOstUiState(
     val dogTraccarPassword: String = "",
     val dogs: List<DogLocation> = emptyList(),
     val dogTrack: List<LatLon> = emptyList(),
+    // Safety, multi-dog, harvest, outbox & field UX
+    val crossfireAlert: String? = null,
+    val windShiftWarning: String? = null,
+    val legalShootingWindow: String? = null,
+    val dogTracks: Map<String, List<LatLon>> = emptyMap(),
+    val harvestRecords: List<HarvestRecord> = emptyList(),
+    val teamQuota: TeamQuota = TeamQuota(),
+    val pendingOutboxCount: Int = 0,
+    val gloveMode: Boolean = false,
+    val screenLocked: Boolean = false,
 )
 
 class NasOstViewModel(application: Application) : AndroidViewModel(application) {
@@ -141,8 +157,13 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     private val teamSync = TeamLocationSync()
     private val dogApi = TraccarDogApi()
     private val repository = HuntingRepository(application)
-    private val terrain = HuntingTerrain.loadFromAssets(application)
-    private val lidarTrails = LidarTrailsLoader.loadFromAssets(application)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        prettyPrint = true
+    }
+    @Volatile
+    private var terrain = HuntingTerrain(emptyList())
+    private val outboxQueue = mutableListOf<OutboxMessage>()
     private val prefs = application.getSharedPreferences("nasost_prefs", Context.MODE_PRIVATE)
 
     private var lastOutOfBoundsVibrationMs = 0L
@@ -154,10 +175,6 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _uiState = MutableStateFlow(
         NasOstUiState(
-            huntingPosts = repository.loadPosts(),
-            terrainPolygons = terrain.polygons,
-            lidarTrails = lidarTrails,
-            terrainCenter = terrain.center,
             teamSyncEnabled = prefs.getBoolean("team_enabled", false),
             teamCode = prefs.getString("team_code", "nasost-jakt") ?: "nasost-jakt",
             memberName = prefs.getString("member_name", "") ?: "",
@@ -187,6 +204,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             batterySaverOnPost = prefs.getBoolean("battery_saver", false),
             twilightMode = prefs.getBoolean("twilight_mode", false),
             compassRotationEnabled = prefs.getBoolean("compass_rot", false),
+            gloveMode = prefs.getBoolean("glove_mode", false),
             hunterStatus = HunterStatus.entries.firstOrNull {
                 it.name == prefs.getString("hunter_status", null)
             } ?: HunterStatus.PA_POST,
@@ -199,31 +217,91 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     val uiState: StateFlow<NasOstUiState> = _uiState.asStateFlow()
 
     init {
-        loadCustomPlaceNames()
-        refreshWind(terrain.center.lat, terrain.center.lon)
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                val loadedTerrain = HuntingTerrain.loadFromAssets(app)
+                val loadedTrails = LidarTrailsLoader.loadFromAssets(app)
+                val loadedPosts = repository.loadPosts()
+                val loadedPlaces = readCustomPlaceNamesFromDisk()
+                val loadedTrack = repository.loadOwnTrack()
+                val loadedHarvests = repository.loadHarvestRecords()
+                val loadedQuota = repository.loadTeamQuota()
+                val loadedOutbox = repository.loadOutbox()
+                InitialLoadResult(
+                    terrain = loadedTerrain,
+                    trails = loadedTrails,
+                    posts = loadedPosts,
+                    places = loadedPlaces,
+                    ownTrack = loadedTrack,
+                    ownTrackDistance = computeTrackDistanceMeters(loadedTrack),
+                    harvests = loadedHarvests,
+                    quota = loadedQuota,
+                    outbox = loadedOutbox,
+                )
+            }
+            terrain = loaded.terrain
+            synchronized(outboxQueue) {
+                outboxQueue.clear()
+                outboxQueue.addAll(loaded.outbox)
+            }
+            _uiState.update { st ->
+                st.copy(
+                    huntingPosts = loaded.posts,
+                    terrainPolygons = loaded.terrain.polygons,
+                    lidarTrails = loaded.trails,
+                    terrainCenter = loaded.terrain.center,
+                    customPlaceNames = loaded.places,
+                    ownTrack = loaded.ownTrack,
+                    ownTrackDistanceMeters = loaded.ownTrackDistance,
+                    harvestRecords = loaded.harvests,
+                    teamQuota = loaded.quota,
+                    pendingOutboxCount = loaded.outbox.size,
+                    crossfireAlert = computeCrossfireAlert(loaded.posts, st.teamMembers, st.memberName),
+                )
+            }
+            refreshWind(loaded.terrain.center.lat, loaded.terrain.center.lon)
+        }
         startTeamSyncLoop()
     }
 
+    private data class InitialLoadResult(
+        val terrain: HuntingTerrain,
+        val trails: List<LidarTrail>,
+        val posts: List<HuntingPost>,
+        val places: List<CustomPlaceName>,
+        val ownTrack: List<LatLon>,
+        val ownTrackDistance: Int,
+        val harvests: List<HarvestRecord>,
+        val quota: TeamQuota,
+        val outbox: List<OutboxMessage>,
+    )
+
     private fun placeNamesFile(): File = File(getApplication<Application>().filesDir, "custom_place_names.json")
 
+    private fun readCustomPlaceNamesFromDisk(): List<CustomPlaceName> = runCatching {
+        val file = placeNamesFile()
+        val raw = if (file.exists()) {
+            file.readText()
+        } else {
+            getApplication<Application>().assets.open("nasost_stedsnavn.json")
+                .bufferedReader().use { it.readText() }
+        }
+        json.decodeFromString<List<CustomPlaceName>>(raw)
+    }.getOrDefault(emptyList())
+
     private fun loadCustomPlaceNames() {
-        val jsonParser = Json { ignoreUnknownKeys = true }
-        val loaded = runCatching {
-            val file = placeNamesFile()
-            val raw = if (file.exists()) {
-                file.readText()
-            } else {
-                getApplication<Application>().assets.open("nasost_stedsnavn.json")
-                    .bufferedReader().use { it.readText() }
-            }
-            jsonParser.decodeFromString<List<CustomPlaceName>>(raw)
-        }.getOrDefault(emptyList())
-        _uiState.update { it.copy(customPlaceNames = loaded) }
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { readCustomPlaceNamesFromDisk() }
+            _uiState.update { it.copy(customPlaceNames = loaded) }
+        }
     }
 
     private fun saveCustomPlaceNames(list: List<CustomPlaceName>) {
-        runCatching {
-            placeNamesFile().writeText(Json.encodeToString(list))
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                placeNamesFile().writeText(json.encodeToString(list))
+            }
         }
     }
 
@@ -359,7 +437,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
 
     fun exportPlacesFile(): File {
         val outFile = File(getApplication<Application>().cacheDir, "nasost_stedsnavn.json")
-        outFile.writeText(Json { prettyPrint = true }.encodeToString(_uiState.value.customPlaceNames))
+        outFile.writeText(json.encodeToString(_uiState.value.customPlaceNames))
         return outFile
     }
 
@@ -380,7 +458,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             }.filterNotNull().toList()
         } else {
             runCatching {
-                Json { ignoreUnknownKeys = true }.decodeFromString<List<CustomPlaceName>>(trimmed)
+                json.decodeFromString<List<CustomPlaceName>>(trimmed)
             }.getOrDefault(emptyList())
         }
 
@@ -428,11 +506,16 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                         teamSync.publishLocation(s.teamCode, s.memberName, lat, lon, s.hunterStatus.label)
                         markPositionPublished(lat, lon)
                     }
+                    flushOutboxInternal()
                     teamSync.fetchTeamUpdates(s.teamCode, s.memberName)
                         .onSuccess { (members, chats) ->
                             handleIncomingChats(chats)
                             _uiState.update {
-                                it.copy(teamMembers = members, teamChatMessages = chats)
+                                it.copy(
+                                    teamMembers = members,
+                                    teamChatMessages = chats,
+                                    crossfireAlert = computeCrossfireAlert(it.huntingPosts, members, it.memberName),
+                                )
                             }
                         }
                 }
@@ -441,12 +524,23 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                         .onSuccess { dogList ->
                             val first = dogList.firstOrNull()
                             _uiState.update { st ->
+                                val updatedDogTracks = st.dogTracks.toMutableMap()
+                                for (dog in dogList) {
+                                    val existing = updatedDogTracks[dog.name].orEmpty()
+                                    val last = existing.lastOrNull()
+                                    val nextList = if (last == null || last.lat != dog.lat || last.lon != dog.lon) {
+                                        (existing + LatLon(dog.lat, dog.lon)).takeLast(600)
+                                    } else {
+                                        existing
+                                    }
+                                    updatedDogTracks[dog.name] = nextList
+                                }
                                 val newTrack = if (first != null) {
                                     (st.dogTrack + LatLon(first.lat, first.lon)).takeLast(600)
                                 } else {
                                     st.dogTrack
                                 }
-                                st.copy(dogs = dogList, dogTrack = newTrack)
+                                st.copy(dogs = dogList, dogTracks = updatedDogTracks, dogTrack = newTrack)
                             }
                         }
                 }
@@ -487,7 +581,11 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 .onSuccess { (members, chats) ->
                     handleIncomingChats(chats)
                     _uiState.update {
-                        it.copy(teamMembers = members, teamChatMessages = chats)
+                        it.copy(
+                            teamMembers = members,
+                            teamChatMessages = chats,
+                            crossfireAlert = computeCrossfireAlert(it.huntingPosts, members, it.memberName),
+                        )
                     }
                 }
         }
@@ -496,9 +594,23 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshWind(lat: Double, lon: Double) {
         viewModelScope.launch {
             weatherApi.fetchWind(lat, lon)
-                .onSuccess { wind -> _uiState.update { it.copy(windInfo = wind) } }
+                .onSuccess { wind ->
+                    _uiState.update {
+                        it.copy(
+                            windInfo = wind,
+                            windShiftWarning = computeWindShiftWarning(wind),
+                        )
+                    }
+                }
             weatherApi.fetchSunrise(lat, lon)
-                .onSuccess { sun -> _uiState.update { it.copy(sunInfo = sun) } }
+                .onSuccess { sun ->
+                    _uiState.update {
+                        it.copy(
+                            sunInfo = sun,
+                            legalShootingWindow = computeLegalShootingWindow(sun),
+                        )
+                    }
+                }
         }
     }
 
@@ -691,7 +803,60 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearOwnTrack() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveOwnTrack(emptyList())
+        }
         _uiState.update { it.copy(ownTrack = emptyList(), ownTrackDistanceMeters = 0, statusMessage = "Ditt spor er tømt") }
+    }
+
+    fun setGloveMode(enabled: Boolean) {
+        prefs.edit().putBoolean("glove_mode", enabled).apply()
+        _uiState.update { it.copy(gloveMode = enabled) }
+    }
+
+    fun setScreenLocked(locked: Boolean) {
+        _uiState.update { it.copy(screenLocked = locked) }
+    }
+
+    fun addHarvestRecord(record: HarvestRecord) {
+        val updated = listOf(record) + _uiState.value.harvestRecords
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveHarvestRecords(updated)
+        }
+        _uiState.update {
+            it.copy(
+                harvestRecords = updated,
+                statusMessage = "Registrert fellingslogg: ${record.species} (${record.category})",
+            )
+        }
+    }
+
+    fun deleteHarvestRecord(id: String) {
+        val updated = _uiState.value.harvestRecords.filterNot { it.id == id }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveHarvestRecords(updated)
+        }
+        _uiState.update { it.copy(harvestRecords = updated, statusMessage = "Fellingslogg slettet") }
+    }
+
+    fun updateTeamQuota(quota: TeamQuota) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveTeamQuota(quota)
+        }
+        _uiState.update { it.copy(teamQuota = quota) }
+    }
+
+    fun getTerrainBoundsPair(): Pair<LatLon, LatLon> {
+        val pts = _uiState.value.terrainPolygons.flatMap { it.outerRing }
+        if (pts.isEmpty()) {
+            val c = _uiState.value.terrainCenter
+            return LatLon(c.lat - 0.01, c.lon - 0.01) to LatLon(c.lat + 0.01, c.lon + 0.01)
+        }
+        val minLat = pts.minOf { it.lat }
+        val minLon = pts.minOf { it.lon }
+        val maxLat = pts.maxOf { it.lat }
+        val maxLon = pts.maxOf { it.lon }
+        return LatLon(minLat, minLon) to LatLon(maxLat, maxLon)
     }
 
     fun toggleMeasureMode() {
@@ -771,19 +936,26 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun configureDogTraccar(enabled: Boolean, url: String, email: String, pass: String) {
+        val cleanUrl = url.trim()
+        val insecureWarning = if (enabled && cleanUrl.isNotBlank() && !TraccarDogApi.isSecureOrLocalUrl(cleanUrl)) {
+            "Advarsel: Traccar-URL må bruke https:// for eksterne servere"
+        } else {
+            null
+        }
         prefs.edit()
             .putBoolean("dog_enabled", enabled)
-            .putString("dog_url", url.trim())
+            .putString("dog_url", cleanUrl)
             .putString("dog_email", email.trim())
             .putString("dog_pass", pass)
             .apply()
         _uiState.update {
             it.copy(
                 dogTraccarEnabled = enabled,
-                dogTraccarUrl = url.trim(),
+                dogTraccarUrl = cleanUrl,
                 dogTraccarEmail = email.trim(),
                 dogTraccarPassword = pass,
                 dogs = if (enabled) it.dogs else emptyList(),
+                statusMessage = insecureWarning ?: it.statusMessage,
             )
         }
     }
@@ -818,7 +990,11 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                         val merged = newOnes + _uiState.value.huntingPosts
                         repository.savePosts(merged)
                         _uiState.update {
-                            it.copy(huntingPosts = merged, statusMessage = "Hentet ${newOnes.size} nye poster fra laget")
+                            it.copy(
+                                huntingPosts = merged,
+                                crossfireAlert = computeCrossfireAlert(merged, it.teamMembers, it.memberName),
+                                statusMessage = "Hentet ${newOnes.size} nye poster fra laget",
+                            )
                         }
                     }
                 }
@@ -878,9 +1054,72 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                         it.copy(teamChatMessages = (it.teamChatMessages + localMsg).takeLast(30))
                     }
                 }
-                .onFailure { err ->
-                    _uiState.update { it.copy(statusMessage = "Kunne ikke sende melding: ${err.message}") }
+                .onFailure {
+                    val queued = OutboxMessage(
+                        teamCode = s.teamCode,
+                        sender = sender,
+                        text = displayText,
+                        imageBase64 = imageBase64,
+                    )
+                    val count = synchronized(outboxQueue) {
+                        outboxQueue.add(queued)
+                        outboxQueue.size
+                    }
+                    withContext(Dispatchers.IO) {
+                        repository.saveOutbox(synchronized(outboxQueue) { outboxQueue.toList() })
+                    }
+                    _uiState.update {
+                        it.copy(
+                            pendingOutboxCount = count,
+                            statusMessage = "Offline – melding lagt i utboks ($count)",
+                        )
+                    }
                 }
+        }
+    }
+
+    fun flushOutbox() {
+        viewModelScope.launch {
+            flushOutboxInternal()
+        }
+    }
+
+    private suspend fun flushOutboxInternal() {
+        val snapshot = synchronized(outboxQueue) { outboxQueue.toList() }
+        if (snapshot.isEmpty()) return
+        val sentIds = mutableSetOf<String>()
+        val deliveredForCurrentTeam = mutableListOf<TeamChatMessage>()
+        val currentTeam = _uiState.value.teamCode
+
+        for (item in snapshot) {
+            val res = teamSync.publishChatMessage(item.teamCode, item.sender, item.text, item.imageBase64)
+            if (res.isSuccess) {
+                sentIds.add(item.id)
+                if (item.teamCode == currentTeam) {
+                    deliveredForCurrentTeam.add(
+                        TeamChatMessage(item.sender, item.text, item.createdAtMillis, item.imageBase64),
+                    )
+                }
+            }
+        }
+
+        if (sentIds.isEmpty()) return
+        val remaining = synchronized(outboxQueue) {
+            outboxQueue.removeAll { it.id in sentIds }
+            outboxQueue.toList()
+        }
+        withContext(Dispatchers.IO) {
+            repository.saveOutbox(remaining)
+        }
+        _uiState.update { st ->
+            st.copy(
+                pendingOutboxCount = remaining.size,
+                teamChatMessages = if (deliveredForCurrentTeam.isNotEmpty()) {
+                    (st.teamChatMessages + deliveredForCurrentTeam).takeLast(30)
+                } else {
+                    st.teamChatMessages
+                },
+            )
         }
     }
 
@@ -976,15 +1215,26 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
             res[0] >= 12f
         }
 
+        val updatedTrack = if (shouldAppendTrack) {
+            (_uiState.value.ownTrack + LatLon(lat, lon)).takeLast(1500)
+        } else {
+            _uiState.value.ownTrack
+        }
+
         _uiState.update {
             it.copy(
                 currentGpsLat = lat,
                 currentGpsLon = lon,
                 currentAltitudeMeters = altitudeMeters ?: it.currentAltitudeMeters,
                 terrainStatus = newStatus,
-                ownTrack = if (shouldAppendTrack) (it.ownTrack + LatLon(lat, lon)).takeLast(1500) else it.ownTrack,
+                ownTrack = updatedTrack,
                 ownTrackDistanceMeters = it.ownTrackDistanceMeters + if (shouldAppendTrack && lastTrackPt != null) addedDist else 0,
             )
+        }
+        if (shouldAppendTrack) {
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.saveOwnTrack(updatedTrack)
+            }
         }
         if (lookupProperty && _uiState.value.showLiveData) {
             lookupCurrentGpsProperty(lat, lon)
@@ -1120,13 +1370,25 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         )
         val updated = listOf(post) + _uiState.value.huntingPosts
         repository.savePosts(updated)
-        _uiState.update { it.copy(huntingPosts = updated, statusMessage = "Lagret «${post.name}»") }
+        _uiState.update {
+            it.copy(
+                huntingPosts = updated,
+                crossfireAlert = computeCrossfireAlert(updated, it.teamMembers, it.memberName),
+                statusMessage = "Lagret «${post.name}»",
+            )
+        }
     }
 
     fun deleteHuntingPost(id: String) {
         val updated = _uiState.value.huntingPosts.filterNot { it.id == id }
         repository.savePosts(updated)
-        _uiState.update { it.copy(huntingPosts = updated, statusMessage = "Punkt slettet") }
+        _uiState.update {
+            it.copy(
+                huntingPosts = updated,
+                crossfireAlert = computeCrossfireAlert(updated, it.teamMembers, it.memberName),
+                statusMessage = "Punkt slettet",
+            )
+        }
     }
 
     fun clearAlertPosts() {
@@ -1137,6 +1399,7 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 huntingPosts = updated,
+                crossfireAlert = computeCrossfireAlert(updated, it.teamMembers, it.memberName),
                 statusMessage = if (removed > 0) "Fjernet $removed SOS/varsel-punkt" else "Ingen SOS/varsel-punkt å fjerne",
             )
         }
@@ -1158,10 +1421,79 @@ class NasOstViewModel(application: Application) : AndroidViewModel(application) 
                 val newItems = imported.filterNot { it.id in existingIds }
                 val merged = newItems + _uiState.value.huntingPosts
                 repository.savePosts(merged)
-                _uiState.update { it.copy(huntingPosts = merged, statusMessage = "Importerte ${newItems.size} nye poster") }
+                _uiState.update {
+                    it.copy(
+                        huntingPosts = merged,
+                        crossfireAlert = computeCrossfireAlert(merged, it.teamMembers, it.memberName),
+                        statusMessage = "Importerte ${newItems.size} nye poster",
+                    )
+                }
             }
             .onFailure {
                 _uiState.update { it.copy(statusMessage = "Kunne ikke lese postfilen (ugyldig format)") }
             }
+    }
+
+    private fun computeCrossfireAlert(
+        posts: List<HuntingPost>,
+        members: List<TeamMemberLocation>,
+        ownName: String,
+    ): String? {
+        if (posts.isEmpty() || members.isEmpty()) return null
+        val res = FloatArray(2)
+        for (member in members) {
+            if (ownName.isNotBlank() && member.name.equals(ownName, ignoreCase = true)) continue
+            for (post in posts) {
+                if (post.category != PostCategory.POST && post.safeSectorCenterDeg == null) continue
+                Location.distanceBetween(post.lat, post.lon, member.lat, member.lon, res)
+                val dist = res[0]
+                val bearingDeg = (res[1] + 360f) % 360f
+                if (dist <= post.safetyRadiusMeters) {
+                    return "Kryssildfare: ${member.name} er ${dist.toInt()} m fra «${post.name}»"
+                }
+                val center = post.safeSectorCenterDeg
+                if (center != null && dist <= 500f) {
+                    val diff = abs(((bearingDeg - center + 540f) % 360f) - 180f)
+                    if (diff <= post.safeSectorWidthDeg / 2f) {
+                        return "Kryssildfare: ${member.name} er i skuddsektoren til «${post.name}» (${dist.toInt()} m)"
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun computeWindShiftWarning(wind: WindInfo): String? {
+        val baseDir = wind.fromDirectionDeg
+        val next3h = wind.hourly.drop(1).take(3)
+        for (forecast in next3h) {
+            val diff = abs(((forecast.windFromDeg - baseDir + 540.0) % 360.0) - 180.0)
+            if (diff > 45.0) {
+                return "Vindskiftvarsel: Vinden dreier ${diff.toInt()}° de neste 3 timene"
+            }
+        }
+        return null
+    }
+
+    private fun computeLegalShootingWindow(sun: SunInfo): String? {
+        if (sun.sunriseTime.isBlank() || sun.sunsetTime.isBlank() ||
+            sun.sunriseTime == "--:--" || sun.sunsetTime == "--:--"
+        ) {
+            return null
+        }
+        return "${sun.sunriseTime} – ${sun.sunsetTime}"
+    }
+
+    private fun computeTrackDistanceMeters(track: List<LatLon>): Int {
+        if (track.size < 2) return 0
+        var total = 0
+        val res = FloatArray(1)
+        for (i in 1 until track.size) {
+            val a = track[i - 1]
+            val b = track[i]
+            Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, res)
+            total += res[0].toInt()
+        }
+        return total
     }
 }

@@ -41,11 +41,13 @@ val NasOstTypography = Typography(
 
 val ForestGreen = Color(0xFF1B3B2B)
 val ForestGreenLight = Color(0xFF2D5A43)
-val HunterOrange = Color(0xFFD97724)
-val HunterOrangeLight = Color(0xFFF59E42)
+val HunterOrange = Color(0xFFF97316)
+val HunterOrangeLight = Color(0xFFFB923C)
 val MossSurface = Color(0xFFF4F6F4)
-val DarkForestBg = Color(0xFF0F1A14)
-val DarkForestSurface = Color(0xFF18271F)
+val DarkForestBg = Color(0xFF101812)
+val DarkForestSurface = Color(0xFF18231B)
+val DarkForestSurfaceVariant = Color(0xFF233328)
+val CockpitGreenAccent = Color(0xFF4ADE80)
 
 private val LightColors = lightColorScheme(
     primary = ForestGreen,
@@ -66,26 +68,27 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF8CD3AB),
-    onPrimary = Color(0xFF082417),
-    primaryContainer = ForestGreenLight,
-    onPrimaryContainer = Color(0xFFD0E8D9),
-    secondary = HunterOrangeLight,
-    onSecondary = Color(0xFF381A00),
-    secondaryContainer = Color(0xFF6B380B),
+    primary = CockpitGreenAccent,
+    onPrimary = Color(0xFF052E16),
+    primaryContainer = Color(0xFF1F4B2C),
+    onPrimaryContainer = Color(0xFFD0F4DE),
+    secondary = HunterOrange,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFF5A2707),
     onSecondaryContainer = Color(0xFFFFE0C2),
     background = DarkForestBg,
-    onBackground = Color(0xFFE4ECE7),
+    onBackground = Color(0xFFEAF2EC),
     surface = DarkForestSurface,
-    onSurface = Color(0xFFE4ECE7),
-    surfaceVariant = Color(0xFF24382D),
-    onSurfaceVariant = Color(0xFFB6C7BD),
-    error = Color(0xFFFFB4AB),
+    onSurface = Color(0xFFEAF2EC),
+    surfaceVariant = DarkForestSurfaceVariant,
+    onSurfaceVariant = Color(0xFFB4C6BA),
+    error = Color(0xFFEF4444),
+    onError = Color.White,
 )
 
 @Composable
 fun NasOstTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColors else LightColors

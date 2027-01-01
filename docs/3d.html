@@ -96,7 +96,12 @@
       background: rgba(255, 255, 255, 0.08);
       color: #E5E7EB;
       border-radius: 12px;
-      padding: 7px 11px;
+      padding: 8px 12px;
+      min-width: 44px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       font-family: inherit;
       font-size: 12px;
       font-weight: 600;
@@ -168,7 +173,7 @@
   <div id="map3d"></div>
 
   <div class="hud-top">
-    <a class="pill-btn" href="index.html">← 2D-kart</a>
+    <a id="btn-2d" class="pill-btn" href="index.html">← 2D-kart</a>
     <div class="pill-btn">
       <span>NåsØst</span>
       <span class="badge-3d">3D</span>
@@ -193,6 +198,29 @@
   <script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js" crossorigin=""></script>
   <script>
     const NASOST_CENTER = [9.055, 59.165];
+    const STORAGE_VIEW = 'nasost_map_view_v1';
+
+    function getInitialView() {
+      const hash = window.location.hash.replace(/^#/, '');
+      if (hash) {
+        const params = new URLSearchParams(hash);
+        const lat = parseFloat(params.get('lat'));
+        const lon = parseFloat(params.get('lon'));
+        const z = parseFloat(params.get('z'));
+        if (!isNaN(lat) && !isNaN(lon)) {
+          return { center: [lon, lat], zoom: !isNaN(z) ? z : 13.6 };
+        }
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_VIEW) || 'null');
+        if (saved && typeof saved.lat === 'number' && typeof saved.lon === 'number') {
+          return { center: [saved.lon, saved.lat], zoom: typeof saved.zoom === 'number' ? saved.zoom : 13.6 };
+        }
+      } catch (_) {}
+      return { center: NASOST_CENTER, zoom: 13.6 };
+    }
+
+    const initialView = getInitialView();
     let currentBase = 'flyfoto';
     let useLidarDem = false;
     let showNames = true;
@@ -203,8 +231,8 @@
 
     const map = new maplibregl.Map({
       container: 'map3d',
-      center: NASOST_CENTER,
-      zoom: 13.6,
+      center: initialView.center,
+      zoom: initialView.zoom,
       pitch: 62,
       bearing: 235,
       maxPitch: 80,
@@ -407,7 +435,7 @@
           layout: { visibility: 'none' },
           paint: {
             'line-color': '#FACC15',
-            'line-width': ['case', ['==', ['get', 'konfidens'], 'høy'], 3, 2],
+            'line-width': ['case', ['==', ['get', 'confidence'], 'høy'], 3, 2],
             'line-opacity': 0.85
           }
         });
@@ -493,8 +521,10 @@
       const btn = document.getElementById('btn-highlight');
       const allIds = [
         'terrain-nils-fill',
+        'terrain-nils-glow',
         'terrain-nils-line',
         'terrain-gunnar-fill',
+        'terrain-gunnar-glow',
         'terrain-gunnar-line'
       ];
       if (terrainMode === 2) {
@@ -533,6 +563,17 @@
       map.easeTo({ pitch: isTilted ? 62 : 0, duration: 700 });
       document.getElementById('btn-pitch').textContent = isTilted ? 'Tilt 62°' : '2D (0°)';
     });
+
+    function sync2dLink() {
+      const c = map.getCenter();
+      const z = map.getZoom();
+      const view = { lat: Number(c.lat.toFixed(6)), lon: Number(c.lng.toFixed(6)), zoom: Number(z.toFixed(2)) };
+      try { localStorage.setItem(STORAGE_VIEW, JSON.stringify(view)); } catch (_) {}
+      const btn2d = document.getElementById('btn-2d');
+      if (btn2d) btn2d.href = `index.html#lat=${view.lat}&lon=${view.lon}&z=${view.zoom}`;
+    }
+    map.on('moveend', sync2dLink);
+    sync2dLink();
 
     document.getElementById('gps-btn').addEventListener('click', () => {
       if (!navigator.geolocation) return;

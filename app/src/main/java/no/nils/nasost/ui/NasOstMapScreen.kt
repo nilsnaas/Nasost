@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.util.Base64
@@ -61,6 +63,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
@@ -75,14 +78,18 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
@@ -145,20 +152,24 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.withTimeoutOrNull
 import no.nils.nasost.data.CustomPlaceName
 import no.nils.nasost.data.ElevationProfile
 import no.nils.nasost.data.GpxParser
+import no.nils.nasost.data.HarvestRecord
 import no.nils.nasost.data.HunterStatus
 import no.nils.nasost.data.HuntingPost
 import no.nils.nasost.data.LatLon
 import no.nils.nasost.data.PostCategory
 import no.nils.nasost.data.PropertyInfo
 import no.nils.nasost.data.SunInfo
+import no.nils.nasost.data.TeamQuota
 import no.nils.nasost.data.TerrainStatus
 import no.nils.nasost.data.WindInfo
 import no.nils.nasost.map.KartverketBaseLayer
 import no.nils.nasost.map.KartverketTileSources
 import no.nils.nasost.map.MarkerIconFactory
+import no.nils.nasost.service.TrackingForegroundService
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.events.MapListener
@@ -166,6 +177,7 @@ import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.MapTileProviderBasic
 import org.osmdroid.tileprovider.cachemanager.CacheManager
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -316,20 +328,26 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     )
                 }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                runCatching {
-                    lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, minTimeMs, minDistM, listener)
-                }
+            val bestProvider = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    lm.allProviders.contains(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+                else -> LocationManager.GPS_PROVIDER
             }
             runCatching {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, minTimeMs, minDistM, listener)
-            }
-            runCatching {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, minTimeMs * 2, minDistM * 2, listener)
+                lm.requestLocationUpdates(bestProvider, minTimeMs, minDistM, listener)
             }
         }
         onDispose {
             runCatching { lm.removeUpdates(listener) }
+        }
+    }
+
+    LaunchedEffect(hasLocationPermission, state.followGps, state.teamSyncEnabled) {
+        val intent = Intent(context, TrackingForegroundService::class.java)
+        if (hasLocationPermission && (state.followGps || state.teamSyncEnabled)) {
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        } else {
+            runCatching { context.stopService(intent) }
         }
     }
 
@@ -367,6 +385,8 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     var wildlifeObsDraft by remember { mutableStateOf<WildlifeObsDraft?>(null) }
     var isMovingObsPoint by remember { mutableStateOf(false) }
     var showOfflineDialog by remember { mutableStateOf(false) }
+    var showQuotaSheet by remember { mutableStateOf(false) }
+    var showShotHelpConfirmDialog by remember { mutableStateOf(false) }
     var compassHeadingDeg by remember { mutableFloatStateOf(0f) }
     var mapZoomLevel by remember { mutableStateOf(14.0) }
     var mapCenterLat by remember { mutableStateOf(state.terrainCenter.lat) }
@@ -375,6 +395,25 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     LaunchedEffect(state.baseLayer, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
         map.setTileSource(KartverketTileSources.createBaseTileSource(state.baseLayer))
+        map.invalidate()
+    }
+
+    // Apply dark red/dim night-vision filter to MapView tiles in twilightMode
+    LaunchedEffect(state.twilightMode, mapViewRef) {
+        val map = mapViewRef ?: return@LaunchedEffect
+        if (state.twilightMode) {
+            val nightMatrix = ColorMatrix(
+                floatArrayOf(
+                    0.42f, 0.15f, 0.08f, 0f, -20f,
+                    0.02f, 0.10f, 0.02f, 0f, -15f,
+                    0.02f, 0.02f, 0.10f, 0f, -15f,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            map.overlayManager.tilesOverlay.setColorFilter(ColorMatrixColorFilter(nightMatrix))
+        } else {
+            map.overlayManager.tilesOverlay.setColorFilter(null)
+        }
         map.invalidate()
     }
 
@@ -715,13 +754,29 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
 
             if (state.showDistanceRings) {
                 for (radiusM in listOf(75.0, 150.0, 300.0, 400.0)) {
-                    val ring = Polygon(map).apply {
-                        points = Polygon.pointsAsCircle(center, radiusM)
+                    val ringPts = Polygon.pointsAsCircle(center, radiusM)
+                    val haloRing = Polygon(map).apply {
+                        points = ringPts
                         fillPaint.color = AndroidColor.TRANSPARENT
-                        outlinePaint.color = AndroidColor.argb(190, 255, 255, 255)
-                        outlinePaint.strokeWidth = 3f
+                        outlinePaint.color = AndroidColor.argb(185, 16, 24, 18)
+                        outlinePaint.strokeWidth = 6.5f
+                    }
+                    newOverlays.add(haloRing)
+                    val ring = Polygon(map).apply {
+                        points = ringPts
+                        fillPaint.color = AndroidColor.TRANSPARENT
+                        outlinePaint.color = AndroidColor.argb(225, 255, 255, 255)
+                        outlinePaint.strokeWidth = 2.8f
                     }
                     newOverlays.add(ring)
+                    if (radiusM in listOf(75.0, 150.0, 300.0)) {
+                        val labelMarker = Marker(map).apply {
+                            position = offsetPoint(center, 0.0, radiusM)
+                            icon = MarkerIconFactory.createDistanceRingLabelIcon(context, "${radiusM.toInt()} m")
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        }
+                        newOverlays.add(labelMarker)
+                    }
                 }
             }
 
@@ -783,16 +838,34 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         map.invalidate()
     }
 
-    // Render Traccar 4G dog markers & track
-    LaunchedEffect(state.dogs, state.dogTrack, state.showLiveData, state.showPostLabels, mapViewRef) {
+    // Render Traccar 4G dog markers & all dog tracks
+    LaunchedEffect(state.dogs, state.dogTracks, state.dogTrack, state.showLiveData, state.showPostLabels, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
         dogOverlaysRef.forEach { map.overlays.remove(it) }
         val overlays = mutableListOf<Overlay>()
         if (state.showLiveData && state.dogTraccarEnabled) {
-            if (state.dogTrack.size >= 2) {
+            val trackColors = listOf(
+                AndroidColor.rgb(37, 99, 235),
+                AndroidColor.rgb(6, 182, 212),
+                AndroidColor.rgb(168, 85, 247),
+                AndroidColor.rgb(245, 158, 11),
+            )
+            if (state.dogTracks.isNotEmpty()) {
+                state.dogTracks.entries.forEachIndexed { idx, (dogName, pts) ->
+                    if (pts.size >= 2) {
+                        val trackLine = Polyline(map).apply {
+                            setPoints(pts.map { it.toGeoPoint() })
+                            outlinePaint.color = trackColors[idx % trackColors.size]
+                            outlinePaint.strokeWidth = 5f
+                            title = "Hundespor: $dogName"
+                        }
+                        overlays.add(trackLine)
+                    }
+                }
+            } else if (state.dogTrack.size >= 2) {
                 val trackLine = Polyline(map).apply {
                     setPoints(state.dogTrack.map { it.toGeoPoint() })
-                    outlinePaint.color = AndroidColor.rgb(37, 99, 235)
+                    outlinePaint.color = trackColors.first()
                     outlinePaint.strokeWidth = 5f
                 }
                 overlays.add(trackLine)
@@ -819,12 +892,12 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         map.invalidate()
     }
 
-    // Render editable detailed local place names (from paper map & Kartverket)
-    LaunchedEffect(state.customPlaceNames, state.showCustomPlaceNames, state.movingPlaceId, mapViewRef) {
+    // Render editable detailed local place names (only when zoom >= 13.5)
+    LaunchedEffect(state.customPlaceNames, state.showCustomPlaceNames, state.movingPlaceId, mapZoomLevel, mapViewRef) {
         val map = mapViewRef ?: return@LaunchedEffect
         placeMarkersRef.forEach { map.overlays.remove(it) }
         placeMarkersRef = emptyList()
-        if (state.showCustomPlaceNames && state.customPlaceNames.isNotEmpty()) {
+        if (state.showCustomPlaceNames && mapZoomLevel >= 13.5 && state.customPlaceNames.isNotEmpty()) {
             val markers = state.customPlaceNames.map { place ->
                 Marker(map).apply {
                     position = GeoPoint(place.lat, place.lon)
@@ -1284,7 +1357,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                             Text(
                                 text = lineText,
                                 color = Color(0xFFD1D5DB),
-                                fontSize = 11.sp,
+                                fontSize = if (state.gloveMode) 13.sp else 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1292,13 +1365,90 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     }
                 }
             }
+
+            if (state.crossfireAlert != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFDC2626),
+                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = state.crossfireAlert ?: "",
+                            color = Color.White,
+                            fontSize = if (state.gloveMode) 14.sp else 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (state.showLiveData && (state.windShiftWarning != null || state.legalShootingWindow != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    state.legalShootingWindow?.let { windowText ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = hudBgColor,
+                            border = BorderStroke(1.dp, hudBorderColor),
+                            modifier = Modifier.clickable { showWeatherSheet = true },
+                        ) {
+                            Text(
+                                text = "Skytelys: $windowText",
+                                color = hudGreenAccent,
+                                fontSize = if (state.gloveMode) 12.sp else 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    state.windShiftWarning?.let { windWarn ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF78350F),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { showWeatherSheet = true },
+                        ) {
+                            Text(
+                                text = windWarn,
+                                color = Color(0xFFFEF3C7),
+                                fontSize = if (state.gloveMode) 12.sp else 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        // Right-side compact dark circular buttons (Compass rotation, Measure, Offline, My GPS)
+        // Right-side compact dark circular buttons (Rain lock, 3D, Compass rotation, Measure, Offline, My GPS)
         val fabBottomOffset = when {
             state.isMeasuring || state.selectedProperty != null -> 252.dp
+            state.gloveMode -> 136.dp
             else -> 124.dp
         }
+        val fabSize = if (state.gloveMode) 54.dp else 40.dp
+        val mainFabSize = if (state.gloveMode) 58.dp else 48.dp
         val darkFabColor = Color(0xEB1A2D1F)
         Column(
             modifier = Modifier
@@ -1317,6 +1467,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                             showTeamSheet = true
                         },
                         shape = CircleShape,
+                        modifier = Modifier.size(fabSize),
                         containerColor = darkFabColor,
                         contentColor = Color.White,
                     ) {
@@ -1342,18 +1493,52 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 }
             }
 
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = darkFabColor,
+                border = BorderStroke(1.dp, hudBorderColor),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { viewModel.setScreenLocked(true) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        horizontal = if (state.gloveMode) 14.dp else 10.dp,
+                        vertical = if (state.gloveMode) 14.dp else 7.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Skjermlås (regn)",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (state.gloveMode) 18.dp else 14.dp),
+                    )
+                    Text(
+                        text = "Skjermlås (regn)",
+                        color = Color.White,
+                        fontSize = if (state.gloveMode) 13.sp else 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
             SmallFloatingActionButton(
                 onClick = { show3dDialog = true },
                 shape = CircleShape,
+                modifier = Modifier.size(fabSize),
                 containerColor = hudOrangeFab,
                 contentColor = Color.White,
             ) {
-                Text("3D", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Text("3D", fontSize = if (state.gloveMode) 15.sp else 12.sp, fontWeight = FontWeight.ExtraBold)
             }
 
             SmallFloatingActionButton(
                 onClick = { viewModel.setCompassRotationEnabled(!state.compassRotationEnabled) },
                 shape = CircleShape,
+                modifier = Modifier.size(fabSize),
                 containerColor = if (state.compassRotationEnabled) hudGreenAccent else darkFabColor,
                 contentColor = if (state.compassRotationEnabled) Color(0xFF0A190F) else Color.White,
             ) {
@@ -1363,6 +1548,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             SmallFloatingActionButton(
                 onClick = { viewModel.toggleMeasureMode() },
                 shape = CircleShape,
+                modifier = Modifier.size(fabSize),
                 containerColor = if (state.isMeasuring) hudOrangeFab else darkFabColor,
                 contentColor = Color.White,
             ) {
@@ -1372,6 +1558,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
             SmallFloatingActionButton(
                 onClick = { showOfflineDialog = true },
                 shape = CircleShape,
+                modifier = Modifier.size(fabSize),
                 containerColor = darkFabColor,
                 contentColor = Color.White,
             ) {
@@ -1401,7 +1588,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     }
                 },
                 shape = CircleShape,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(mainFabSize),
                 containerColor = if (state.followGps) Color(0xFF233A29) else darkFabColor,
                 contentColor = if (state.followGps) hudGreenAccent else Color.White,
             ) {
@@ -1476,7 +1663,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 FloatingActionButton(
                     onClick = { showQuickActionSheet = true },
                     shape = CircleShape,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(if (state.gloveMode) 56.dp else 48.dp),
                     containerColor = hudOrangeFab,
                     contentColor = Color.White,
                 ) {
@@ -1496,11 +1683,15 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         }
         } else {
             // Cockpit mode: compact map overlays on top half
-            Row(
+            val cockpitFabSize = if (state.gloveMode) 52.dp else 38.dp
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
-                    .padding(start = 12.dp, top = 8.dp),
+                    .padding(start = 12.dp, top = 8.dp, end = 68.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+            Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1516,10 +1707,10 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     Text(
                         text = "NÅSØST • JAKTKART",
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = if (state.gloveMode) 13.sp else 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = if (state.gloveMode) 10.dp else 7.dp),
                     )
                 }
                 if (state.showLiveData && (state.teamSyncEnabled || state.unreadChatCount > 0)) {
@@ -1531,7 +1722,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                                 showTeamSheet = true
                             },
                             shape = CircleShape,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(cockpitFabSize),
                             containerColor = hudBgColor,
                             contentColor = Color.White,
                         ) {
@@ -1557,6 +1748,62 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     }
                 }
             }
+            if (state.showTerrainStatusBanner && state.terrainStatus is TerrainStatus.Outside) {
+                val outside = state.terrainStatus as TerrainStatus.Outside
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFFDC2626),
+                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Utenfor jaktterreng (${outside.distanceToTerrainMeters} m)",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            if (state.crossfireAlert != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFDC2626),
+                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = state.crossfireAlert ?: "",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            }
 
             Column(
                 modifier = Modifier
@@ -1564,10 +1811,21 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                     .statusBarsPadding()
                     .padding(end = 12.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.End,
             ) {
+                SmallFloatingActionButton(
+                    onClick = { viewModel.setScreenLocked(true) },
+                    shape = CircleShape,
+                    modifier = Modifier.size(cockpitFabSize),
+                    containerColor = hudBgColor,
+                    contentColor = Color.White,
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = "Skjermlås (regn)")
+                }
                 SmallFloatingActionButton(
                     onClick = { show3dDialog = true },
                     shape = CircleShape,
+                    modifier = Modifier.size(cockpitFabSize),
                     containerColor = hudOrangeFab,
                     contentColor = Color.White,
                 ) {
@@ -1576,6 +1834,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 SmallFloatingActionButton(
                     onClick = { showLayersSheet = true },
                     shape = CircleShape,
+                    modifier = Modifier.size(cockpitFabSize),
                     containerColor = hudBgColor,
                     contentColor = Color.White,
                 ) {
@@ -1584,6 +1843,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 SmallFloatingActionButton(
                     onClick = { viewModel.toggleMeasureMode() },
                     shape = CircleShape,
+                    modifier = Modifier.size(cockpitFabSize),
                     containerColor = if (state.isMeasuring) hudOrangeFab else hudBgColor,
                     contentColor = Color.White,
                 ) {
@@ -1592,6 +1852,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 SmallFloatingActionButton(
                     onClick = { showOfflineDialog = true },
                     shape = CircleShape,
+                    modifier = Modifier.size(cockpitFabSize),
                     containerColor = hudBgColor,
                     contentColor = Color.White,
                 ) {
@@ -1714,13 +1975,72 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 .padding(bottom = 8.dp),
         )
 
-        // Twilight / Night-vision red filter overlay (touch-passthrough)
+        // Twilight / Night-vision subtle tint overlay (tilesOverlay already has ColorMatrixColorFilter)
         if (state.twilightMode) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x523B0000)),
+                    .background(Color(0x24280000)),
             )
+        }
+
+        // Rain screen lock overlay (blocks all taps/scrolls; hold 1.2s to unlock)
+        if (state.screenLocked) {
+            var isHoldingUnlock by remember { mutableStateOf(false) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x33000000))
+                    .pointerInput(Unit) {
+                        detectTapGestures { /* Swallow all accidental rain taps */ }
+                    },
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xF0101812),
+                    border = BorderStroke(
+                        width = 1.5.dp,
+                        color = if (isHoldingUnlock) Color(0xFF4ADE80) else Color(0xFFF97316),
+                    ),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 96.dp)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    isHoldingUnlock = true
+                                    val releasedEarly = withTimeoutOrNull(1200L) {
+                                        tryAwaitRelease()
+                                    } != null
+                                    isHoldingUnlock = false
+                                    if (!releasedEarly) {
+                                        viewModel.setScreenLocked(false)
+                                    }
+                                },
+                            )
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isHoldingUnlock) Icons.Default.LockOpen else Icons.Default.Lock,
+                            contentDescription = "Skjermlås aktiv",
+                            tint = if (isHoldingUnlock) Color(0xFF4ADE80) else Color(0xFFF97316),
+                        )
+                        Text(
+                            text = if (isHoldingUnlock) "Holder… låser opp" else "Skjermlås (regn) – hold 1,2 s for å låse opp",
+                            color = Color.White,
+                            fontSize = if (state.gloveMode) 14.sp else 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
         }
 
         if (isMovingObsPoint) {
@@ -1879,13 +2199,18 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 onToggleChatNotifications = viewModel::setChatNotificationsEnabled,
                 onToggleBatterySaver = viewModel::setBatterySaverOnPost,
                 onToggleTwilight = viewModel::setTwilightMode,
+                onToggleGloveMode = viewModel::setGloveMode,
                 onResetDefaults = viewModel::resetLayoutDefaults,
             )
         }
     }
 
     if (showSearchSheet) {
-        ModalBottomSheet(onDismissRequest = { showSearchSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showSearchSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             SearchSheetContent(
                 state = state,
                 onSearch = viewModel::search,
@@ -1899,7 +2224,11 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     if (showPostsSheet) {
-        ModalBottomSheet(onDismissRequest = { showPostsSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showPostsSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             HuntingPostsSheetContent(
                 posts = state.huntingPosts,
                 onGoToPost = { post ->
@@ -1945,14 +2274,25 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     if (showTeamSheet) {
-        ModalBottomSheet(onDismissRequest = { showTeamSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showTeamSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             TeamSyncSheetContent(
                 state = state,
                 onApply = { enabled, code, name ->
                     viewModel.configureTeamSync(enabled, code, name)
                 },
                 onSetHunterStatus = viewModel::setHunterStatus,
-                onQuickAlert = viewModel::sendQuickAlert,
+                onQuickAlert = { msg ->
+                    if (msg.contains("Skutt", ignoreCase = true)) {
+                        showShotHelpConfirmDialog = true
+                    } else {
+                        viewModel.sendQuickAlert(msg)
+                    }
+                },
+                onFlushOutbox = viewModel::flushOutbox,
                 onConfigureDog = viewModel::configureDogTraccar,
                 onSendChat = viewModel::sendTeamChatMessage,
                 onClearChat = viewModel::clearTeamChat,
@@ -1966,10 +2306,16 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     if (showWeatherSheet) {
-        ModalBottomSheet(onDismissRequest = { showWeatherSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showWeatherSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             WeatherSheetContent(
                 wind = state.windInfo,
                 sun = state.sunInfo,
+                windShiftWarning = state.windShiftWarning,
+                legalShootingWindow = state.legalShootingWindow,
                 onRefresh = {
                     val lat = state.currentGpsLat ?: state.terrainCenter.lat
                     val lon = state.currentGpsLon ?: state.terrainCenter.lon
@@ -1980,8 +2326,22 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     }
 
     if (showQuickActionSheet) {
-        ModalBottomSheet(onDismissRequest = { showQuickActionSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showQuickActionSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
             QuickActionSheetContent(
+                isTracking = state.followGps,
+                gloveMode = state.gloveMode,
+                onToggleTracking = {
+                    viewModel.setFollowGps(!state.followGps)
+                    showQuickActionSheet = false
+                },
+                onOpenQuota = {
+                    showQuickActionSheet = false
+                    showQuotaSheet = true
+                },
                 onLogWildlife = {
                     showQuickActionSheet = false
                     val lat = state.currentGpsLat ?: mapViewRef?.mapCenter?.latitude ?: state.terrainCenter.lat
@@ -2032,7 +2392,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 },
                 onQuickShotHelp = {
                     showQuickActionSheet = false
-                    viewModel.sendQuickAlert("SKUTT / HJELP")
+                    showShotHelpConfirmDialog = true
                 },
                 onQuickTracking = {
                     showQuickActionSheet = false
@@ -2045,6 +2405,56 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
                 },
             )
         }
+    }
+
+    if (showQuotaSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showQuotaSheet = false },
+            containerColor = Color(0xFF101812),
+            contentColor = Color.White,
+        ) {
+            QuotaAndHarvestSheetContent(
+                quota = state.teamQuota,
+                records = state.harvestRecords,
+                currentLat = state.currentGpsLat ?: mapViewRef?.mapCenter?.latitude ?: state.terrainCenter.lat,
+                currentLon = state.currentGpsLon ?: mapViewRef?.mapCenter?.longitude ?: state.terrainCenter.lon,
+                gloveMode = state.gloveMode,
+                onUpdateQuota = viewModel::updateTeamQuota,
+                onAddRecord = viewModel::addHarvestRecord,
+                onDeleteRecord = viewModel::deleteHarvestRecord,
+            )
+        }
+    }
+
+    if (showShotHelpConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showShotHelpConfirmDialog = false },
+            containerColor = Color(0xFF18231B),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFE4ECE7),
+            title = { Text("Bekreft Skutt / Hjelp", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Dette sender et rødt varsel med din posisjon til hele jaktlaget. Vil du sende varselet?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showShotHelpConfirmDialog = false
+                        viewModel.sendQuickAlert("SKUTT / HJELP")
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                    ),
+                ) {
+                    Text("Send varsel", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShotHelpConfirmDialog = false }) {
+                    Text("Avbryt")
+                }
+            },
+        )
     }
 
     if (!isMovingObsPoint) {
@@ -2119,6 +2529,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     selectedPostForAction?.let { post ->
         AlertDialog(
             onDismissRequest = { selectedPostForAction = null },
+            containerColor = Color(0xFF18231B),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFE4ECE7),
             title = { Text("${post.category.label}: ${post.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2222,6 +2635,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         var editedName by remember(place.id) { mutableStateOf(place.name) }
         AlertDialog(
             onDismissRequest = { selectedPlaceForAction = null },
+            containerColor = Color(0xFF18231B),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFE4ECE7),
             title = { Text("Stedsnavn: ${place.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2279,6 +2695,9 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
         var newName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pendingNewPlacePoint = null },
+            containerColor = Color(0xFF18231B),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFE4ECE7),
             title = { Text("Nytt stedsnavn i kartsenter") },
             text = {
                 OutlinedTextField(
@@ -2310,6 +2729,7 @@ fun NasOstMapScreen(viewModel: NasOstViewModel) {
     if (showOfflineDialog) {
         OfflineDownloadDialog(
             mapView = mapViewRef,
+            terrainBounds = remember(state.terrainPolygons) { viewModel.getTerrainBoundsPair() },
             onDismiss = { showOfflineDialog = false },
         )
     }
@@ -3273,6 +3693,10 @@ private fun HudScaleBar(
 
 @Composable
 private fun QuickActionSheetContent(
+    isTracking: Boolean = true,
+    gloveMode: Boolean = false,
+    onToggleTracking: () -> Unit = {},
+    onOpenQuota: () -> Unit = {},
     onLogWildlife: () -> Unit,
     onNewPostHere: () -> Unit,
     onNewPostAtMapCenter: () -> Unit,
@@ -3283,9 +3707,12 @@ private fun QuickActionSheetContent(
     alertPostCount: Int = 0,
     onClearAlerts: () -> Unit = {},
 ) {
+    val btnHeight = if (gloveMode) 56.dp else 44.dp
+    val btnFontSize = if (gloveMode) 15.sp else 13.sp
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 10.dp)
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -3293,30 +3720,71 @@ private fun QuickActionSheetContent(
         Text("Lag post/Stedsnavn", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Button(
             onClick = onLogWildlife,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(btnHeight),
             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                 containerColor = Color(0xFFD97706),
             ),
         ) {
             Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Logg sett vilt (Elg / Hjort / Rådyr)", fontWeight = FontWeight.Bold)
+            Text("Logg sett vilt (Elg / Hjort / Rådyr)", fontSize = btnFontSize, fontWeight = FontWeight.Bold)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = onToggleTracking,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(btnHeight),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = if (isTracking) Color(0xFF1F4B2C) else Color(0xFFF97316),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Icon(
+                    imageVector = if (isTracking) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isTracking) "Stopp sporing" else "Start sporing",
+                    fontSize = btnFontSize,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenQuota,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(btnHeight),
+            ) {
+                Text("Kvote & Felling", fontSize = btnFontSize, fontWeight = FontWeight.Bold)
+            }
         }
         Button(
             onClick = onNewPostHere,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(btnHeight),
         ) {
             Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Lagre post / observasjon på min GPS")
+            Text("Lagre post / observasjon på min GPS", fontSize = btnFontSize)
         }
         OutlinedButton(
             onClick = onNewPostAtMapCenter,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(btnHeight),
         ) {
             Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Lagre post i kartsenter")
+            Text("Lagre post i kartsenter", fontSize = btnFontSize)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3324,15 +3792,19 @@ private fun QuickActionSheetContent(
         ) {
             OutlinedButton(
                 onClick = onNewPlaceAtGps,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(btnHeight),
             ) {
-                Text("+ Stedsnavn (GPS)", fontSize = 12.sp)
+                Text("+ Stedsnavn (GPS)", fontSize = if (gloveMode) 13.sp else 12.sp)
             }
             OutlinedButton(
                 onClick = onNewPlaceAtCenter,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(btnHeight),
             ) {
-                Text("+ Stedsnavn (kart)", fontSize = 12.sp)
+                Text("+ Stedsnavn (kart)", fontSize = if (gloveMode) 13.sp else 12.sp)
             }
         }
         Row(
@@ -3341,28 +3813,34 @@ private fun QuickActionSheetContent(
         ) {
             Button(
                 onClick = onQuickShotHelp,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(btnHeight),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = Color(0xFFB91C1C),
                 ),
             ) {
-                Text("Skutt / Hjelp", fontWeight = FontWeight.Bold)
+                Text("Skutt / Hjelp", fontSize = btnFontSize, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = onQuickTracking,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(btnHeight),
             ) {
-                Text("Ettersøk", fontWeight = FontWeight.SemiBold)
+                Text("Ettersøk", fontSize = btnFontSize, fontWeight = FontWeight.SemiBold)
             }
         }
         if (alertPostCount > 0) {
             OutlinedButton(
                 onClick = onClearAlerts,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(btnHeight),
             ) {
-                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFB91C1C))
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFFEF4444))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Fjern SOS / varsel-punkter ($alertPostCount)", color = Color(0xFFB91C1C))
+                Text("Fjern SOS / varsel-punkter ($alertPostCount)", color = Color(0xFFEF4444), fontSize = btnFontSize)
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -3461,6 +3939,8 @@ private fun WindPill(wind: WindInfo, onClick: () -> Unit) {
 private fun WeatherSheetContent(
     wind: WindInfo?,
     sun: SunInfo?,
+    windShiftWarning: String? = null,
+    legalShootingWindow: String? = null,
     onRefresh: () -> Unit,
 ) {
     Column(
@@ -3491,9 +3971,40 @@ private fun WeatherSheetContent(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+                if (legalShootingWindow != null) {
+                    Text(
+                        text = "Lovlig skytelys: $legalShootingWindow",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF4ADE80),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             TextButton(onClick = onRefresh) {
                 Text("Oppdater")
+            }
+        }
+
+        if (windShiftWarning != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF78350F),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(18.dp))
+                    Text(
+                        text = windShiftWarning,
+                        color = Color(0xFFFEF3C7),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
@@ -3632,6 +4143,11 @@ private fun MeasureCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color(0xFF18231B),
+            contentColor = Color.White,
+        ),
+        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3745,6 +4261,9 @@ private fun PlaceToPlaceMeasureDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFF18231B),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFE4ECE7),
         title = { Text("Mål avstand & høyde") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3886,6 +4405,11 @@ private fun SelectedPropertyCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color(0xFF18231B),
+            contentColor = Color.White,
+        ),
+        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -4266,6 +4790,7 @@ private fun SettingsSheetContent(
     onToggleChatNotifications: (Boolean) -> Unit,
     onToggleBatterySaver: (Boolean) -> Unit,
     onToggleTwilight: (Boolean) -> Unit,
+    onToggleGloveMode: (Boolean) -> Unit,
     onResetDefaults: () -> Unit,
 ) {
     Column(
@@ -4276,18 +4801,22 @@ private fun SettingsSheetContent(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Innstillinger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Innstillinger", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
         Text(
             text = "Velg layout (lagres automatisk)",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
+            color = Color(0xFFB4C6BA),
         )
         HudLayout.entries.forEach { layout ->
             val selected = state.hudLayout == layout
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                color = if (selected) Color(0xFF1F4B2C) else Color(0xFF18231B),
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) Color(0xFF4ADE80) else Color(0x2EFFFFFF),
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
@@ -4303,31 +4832,32 @@ private fun SettingsSheetContent(
                         onClick = { onSelectLayout(layout) },
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(layout.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                        Text(layout.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(layout.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(layout.description, style = MaterialTheme.typography.bodySmall, color = Color(0xFFB4C6BA))
                     }
                 }
             }
         }
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        LayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
-        LayerToggleRow("Vis posisjonslinje (Du står på…)", state.showCurrentPropertyLine, onToggleCurrentPropertyLine)
-        LayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)
-        LayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
-        LayerToggleRow("Varsle ved ny lag-melding", state.chatNotificationsEnabled, onToggleChatNotifications)
-        LayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
-        LayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color(0x22FFFFFF))
+        DarkLayerToggleRow("Hanskemodus (store knapper ≥ 52 dp)", state.gloveMode, onToggleGloveMode)
+        DarkLayerToggleRow("Vis live-data (vær, jaktlag, oppslag)", state.showLiveData, onToggleLiveData)
+        DarkLayerToggleRow("Vis posisjonslinje (Du står på…)", state.showCurrentPropertyLine, onToggleCurrentPropertyLine)
+        DarkLayerToggleRow("Vis terrengstatus (innenfor/utenfor)", state.showTerrainStatusBanner, onToggleTerrainStatusBanner)
+        DarkLayerToggleRow("Advarsel utenfor terreng (vibrasjon)", state.outOfBoundsAlertEnabled, onToggleOutOfBoundsAlert)
+        DarkLayerToggleRow("Varsle ved ny lag-melding", state.chatNotificationsEnabled, onToggleChatNotifications)
+        DarkLayerToggleRow("Batterisparing på post (sjeldnere GPS)", state.batterySaverOnPost, onToggleBatterySaver)
+        DarkLayerToggleRow("Skumringsmodus (rødt nattfilter)", state.twilightMode, onToggleTwilight)
         OutlinedButton(
             onClick = onResetDefaults,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Tilbakestill layout og kartlag til standard")
         }
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color(0x22FFFFFF))
         Text(
             text = "Alle layout- og kartvalg lagres automatisk. Laget av Nils Naas 2026",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Color(0xFFB4C6BA),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp),
@@ -4573,6 +5103,7 @@ private fun TeamSyncSheetContent(
     onApply: (enabled: Boolean, teamCode: String, memberName: String) -> Unit,
     onSetHunterStatus: (HunterStatus) -> Unit,
     onQuickAlert: (String) -> Unit,
+    onFlushOutbox: () -> Unit = {},
     onConfigureDog: (enabled: Boolean, url: String, email: String, pass: String) -> Unit,
     onSendChat: (String, String?) -> Unit,
     onClearChat: () -> Unit,
@@ -4638,7 +5169,16 @@ private fun TeamSyncSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        LayerToggleRow("Koble til jaktlag (posisjon & chat)", enabled) { enabled = it }
+        DarkLayerToggleRow("Koble til jaktlag (posisjon & chat)", enabled) { enabled = it }
+
+        if (state.pendingOutboxCount > 0) {
+            OutlinedButton(
+                onClick = onFlushOutbox,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Send ventende meldinger (${state.pendingOutboxCount})", color = Color(0xFFFBBF24))
+            }
+        }
 
         Button(
             onClick = { onApply(enabled, teamCode, memberName) },
@@ -4698,7 +5238,7 @@ private fun TeamSyncSheetContent(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            LayerToggleRow("Vis hund på kartet", dogEnabled) { dogEnabled = it }
+            DarkLayerToggleRow("Vis hund på kartet", dogEnabled) { dogEnabled = it }
             Button(
                 onClick = { onConfigureDog(dogEnabled, dogUrl, dogEmail, dogPass) },
                 modifier = Modifier.fillMaxWidth(),
@@ -4891,6 +5431,9 @@ private fun NewPostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color(0xFF18231B),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFE4ECE7),
         title = { Text("Lag post/Stedsnavn") },
         text = {
             Column(
@@ -4970,7 +5513,7 @@ private fun NewPostDialog(
                 }
 
                 if (!isPlaceName && category == PostCategory.POST) {
-                    LayerToggleRow("Vis trygg skuddsektor (90°)", useSafeSector) { useSafeSector = it }
+                    DarkLayerToggleRow("Vis trygg skuddsektor (90°)", useSafeSector) { useSafeSector = it }
                     if (useSafeSector) {
                         Text(
                             text = "Skuddretning: ${safeSectorCenter.toInt()}° (${cardinalFromDeg(safeSectorCenter.toDouble())})",
@@ -5040,19 +5583,74 @@ private fun NewPostDialog(
 @Composable
 private fun OfflineDownloadDialog(
     mapView: MapView?,
+    terrainBounds: Pair<LatLon, LatLon>,
     onDismiss: () -> Unit,
 ) {
     var isDownloading by remember { mutableStateOf(false) }
-    var progressText by remember { mutableStateOf("Klar til å lagre synlig kartutsnitt (zoom 12–16) for bruk uten mobildekning.") }
+    var progressText by remember { mutableStateOf("Klar til å lagre synlig kartutsnitt eller hele NåsØst-terrenget (zoom 12–16) for bruk uten mobildekning.") }
+
+    fun startDownload(bbox: BoundingBox) {
+        val map = mapView ?: return
+        isDownloading = true
+        progressText = "Laster ned kartfliser…"
+        val cacheManager = CacheManager(map)
+        cacheManager.downloadAreaAsync(
+            map.context,
+            bbox,
+            12,
+            16,
+            object : CacheManager.CacheManagerCallback {
+                override fun onTaskComplete() {
+                    isDownloading = false
+                    progressText = "Ferdig! Kartutsnittet er lagret lokalt."
+                }
+
+                override fun onTaskFailed(errors: Int) {
+                    isDownloading = false
+                    progressText = "Nedlasting fullført med $errors feil."
+                }
+
+                override fun updateProgress(
+                    progress: Int,
+                    currentZoomLevel: Int,
+                    zoomMin: Int,
+                    zoomMax: Int,
+                ) {
+                    progressText = "Laster ned zoom $currentZoomLevel ($progress fliser)…"
+                }
+
+                override fun downloadStarted() {
+                    progressText = "Starter nedlasting…"
+                }
+
+                override fun setPossibleTilesInArea(total: Int) {
+                    progressText = "Laster ned $total kartfliser…"
+                }
+            },
+        )
+    }
 
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
+        containerColor = Color(0xFF18231B),
+        titleContentColor = Color.White,
+        textContentColor = Color(0xFFE4ECE7),
         title = { Text("Offline-kart for jakt") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(progressText, style = MaterialTheme.typography.bodyMedium)
                 if (isDownloading) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedButton(
+                    enabled = !isDownloading && mapView != null,
+                    onClick = {
+                        val (sw, ne) = terrainBounds
+                        startDownload(BoundingBox(ne.lat, ne.lon, sw.lat, sw.lon))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Last ned hele NåsØst offline")
                 }
             }
         },
@@ -5061,44 +5659,7 @@ private fun OfflineDownloadDialog(
                 enabled = !isDownloading && mapView != null,
                 onClick = {
                     val map = mapView ?: return@Button
-                    isDownloading = true
-                    progressText = "Laster ned kartfliser…"
-                    val cacheManager = CacheManager(map)
-                    val bbox = map.boundingBox
-                    cacheManager.downloadAreaAsync(
-                        map.context,
-                        bbox,
-                        12,
-                        16,
-                        object : CacheManager.CacheManagerCallback {
-                            override fun onTaskComplete() {
-                                isDownloading = false
-                                progressText = "Ferdig! Kartutsnittet er lagret lokalt."
-                            }
-
-                            override fun onTaskFailed(errors: Int) {
-                                isDownloading = false
-                                progressText = "Nedlasting fullført med $errors feil."
-                            }
-
-                            override fun updateProgress(
-                                progress: Int,
-                                currentZoomLevel: Int,
-                                zoomMin: Int,
-                                zoomMax: Int,
-                            ) {
-                                progressText = "Laster ned zoom $currentZoomLevel ($progress fliser)…"
-                            }
-
-                            override fun downloadStarted() {
-                                progressText = "Starter nedlasting…"
-                            }
-
-                            override fun setPossibleTilesInArea(total: Int) {
-                                progressText = "Laster ned $total kartfliser…"
-                            }
-                        },
-                    )
+                    startDownload(map.boundingBox)
                 },
             ) {
                 Text("Last ned område")
@@ -5110,6 +5671,209 @@ private fun OfflineDownloadDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuotaAndHarvestSheetContent(
+    quota: TeamQuota,
+    records: List<HarvestRecord>,
+    currentLat: Double,
+    currentLon: Double,
+    gloveMode: Boolean = false,
+    onUpdateQuota: (TeamQuota) -> Unit,
+    onAddRecord: (HarvestRecord) -> Unit,
+    onDeleteRecord: (String) -> Unit,
+) {
+    var species by remember { mutableStateOf("Elg") }
+    var category by remember { mutableStateOf("Okse") }
+    var weightText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    val timeFmt = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
+
+    val speciesOptions = listOf("Elg", "Hjort", "Rådyr")
+    val categoryOptions = when (species) {
+        "Elg" -> listOf("Okse", "Ku", "Kvige", "Kalv")
+        "Hjort" -> listOf("Bukk", "Kolle", "Spissbukk", "Kalv")
+        else -> listOf("Bukk", "Geit", "Kje")
+    }
+    val btnHeight = if (gloveMode) 52.dp else 42.dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Kvote & Felling", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF18231B),
+            border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Gjenstående lagkvote", style = MaterialTheme.typography.labelLarge, color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold)
+                QuotaStepperRow("Elg", quota.elgRemaining) { newVal ->
+                    onUpdateQuota(quota.copy(elgRemaining = newVal))
+                }
+                QuotaStepperRow("Hjort", quota.hjortRemaining) { newVal ->
+                    onUpdateQuota(quota.copy(hjortRemaining = newVal))
+                }
+                QuotaStepperRow("Rådyr", quota.radyrRemaining) { newVal ->
+                    onUpdateQuota(quota.copy(radyrRemaining = newVal))
+                }
+            }
+        }
+
+        Text("Logg ny felling", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            speciesOptions.forEach { sp ->
+                FilterChip(
+                    selected = species == sp,
+                    onClick = {
+                        species = sp
+                        category = when (sp) {
+                            "Elg" -> "Okse"
+                            "Hjort" -> "Bukk"
+                            else -> "Bukk"
+                        }
+                    },
+                    label = { Text(sp) },
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            categoryOptions.forEach { cat ->
+                FilterChip(
+                    selected = category == cat,
+                    onClick = { category = cat },
+                    label = { Text(cat) },
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = weightText,
+                onValueChange = { weightText = it.filter { ch -> ch.isDigit() } },
+                label = { Text("Slaktevekt (kg)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text("Notat") },
+                singleLine = true,
+                modifier = Modifier.weight(1.4f),
+            )
+        }
+        Button(
+            onClick = {
+                onAddRecord(
+                    HarvestRecord(
+                        species = species,
+                        category = category,
+                        weightKg = weightText.toIntOrNull(),
+                        lat = currentLat,
+                        lon = currentLon,
+                        note = noteText.trim(),
+                    ),
+                )
+                weightText = ""
+                noteText = ""
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(btnHeight),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFF97316),
+                contentColor = Color.White,
+            ),
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Registrer felling", fontWeight = FontWeight.Bold)
+        }
+
+        if (records.isNotEmpty()) {
+            HorizontalDivider(color = Color(0x22FFFFFF))
+            Text("Registrerte fellinger (${records.size})", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+            records.forEach { rec ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF18231B),
+                    border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val weightStr = rec.weightKg?.let { " • ${it} kg" }.orEmpty()
+                            Text(
+                                text = "${rec.species} (${rec.category})$weightStr",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                            )
+                            Text(
+                                text = buildString {
+                                    append(timeFmt.format(Date(rec.timestampMillis)))
+                                    if (rec.note.isNotBlank()) append(" • ${rec.note}")
+                                },
+                                color = Color(0xFFB4C6BA),
+                                fontSize = 11.sp,
+                            )
+                        }
+                        IconButton(onClick = { onDeleteRecord(rec.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Slett felling", tint = Color(0xFFEF4444))
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun QuotaStepperRow(
+    label: String,
+    value: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { if (value > 0) onChange(value - 1) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("-", fontWeight = FontWeight.Bold)
+            }
+            Text(
+                text = value.toString(),
+                color = Color(0xFF4ADE80),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
+            )
+            OutlinedButton(
+                onClick = { onChange(value + 1) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("+", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }
 
 private fun shareCoordinates(

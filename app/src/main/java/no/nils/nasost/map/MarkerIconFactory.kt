@@ -284,4 +284,36 @@ object MarkerIconFactory {
         canvas.drawText(clean, cx, cy, textPaint)
         return BitmapDrawable(context.resources, bitmap)
     }
+
+    fun createDistanceRingLabelIcon(
+        context: Context,
+        label: String,
+    ): BitmapDrawable {
+        val density = context.resources.displayMetrics.density
+        val clean = label.trim()
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(16, 24, 18)
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+            style = Paint.Style.STROKE
+            strokeWidth = 3.6f * density
+            strokeJoin = Paint.Join.ROUND
+        }
+        val width = (textPaint.measureText(clean) + 12f * density).toInt().coerceAtLeast(36)
+        val height = (18f * density).toInt()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val cx = width / 2f
+        val cy = height / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(clean, cx, cy, haloPaint)
+        canvas.drawText(clean, cx, cy, textPaint)
+        return BitmapDrawable(context.resources, bitmap)
+    }
 }

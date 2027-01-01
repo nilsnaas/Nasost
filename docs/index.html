@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NåsØst" />
-  <meta name="theme-color" content="#1B3B2B" />
+  <meta name="theme-color" content="#101812" />
   <title>NåsØst – Jaktkart</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
@@ -38,10 +38,11 @@
 
   <!-- Right floating quick actions -->
   <div class="right-fabs">
-    <a class="round-fab" href="3d.html" title="3D-terrengvisning" style="text-decoration:none;font-size:13px;font-weight:800;">3D</a>
+    <a id="btn-3d" class="round-fab" href="3d.html" title="3D-terrengvisning" style="text-decoration:none;font-size:13px;font-weight:800;">3D</a>
     <button id="chat-fab" class="round-fab hidden" type="button" title="Lag-meldinger">
       ✉️<span id="chat-badge" class="fab-badge hidden">0</span>
     </button>
+    <button id="wildlife-btn" class="round-fab" type="button" title="Logg sett vilt">🦌</button>
     <button id="measure-btn" class="round-fab" type="button" title="Mål avstand">📏</button>
     <button id="gps-btn" class="round-fab primary" type="button" title="Min GPS">◎</button>
   </div>

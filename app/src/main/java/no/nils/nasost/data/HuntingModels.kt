@@ -168,3 +168,35 @@ data class ElevationProfile(
     val totalGainMeters: Int,
     val totalLossMeters: Int,
 )
+
+@Serializable
+data class HarvestRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val species: String,
+    val category: String,
+    val weightKg: Int? = null,
+    val antlerPoints: Int? = null,
+    val shotDistanceM: Int? = null,
+    val flightDistanceM: Int? = null,
+    val lat: Double,
+    val lon: Double,
+    val note: String = "",
+    val timestampMillis: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class TeamQuota(
+    val elgRemaining: Int = 4,
+    val hjortRemaining: Int = 4,
+    val radyrRemaining: Int = 4,
+)
+
+@Serializable
+data class OutboxMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val teamCode: String,
+    val sender: String,
+    val text: String,
+    val imageBase64: String? = null,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+)
